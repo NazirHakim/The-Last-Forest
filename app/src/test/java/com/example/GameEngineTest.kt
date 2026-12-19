@@ -339,7 +339,7 @@ class GameEngineTest {
         assertTrue("Terrain shoulders must be wide enough to prevent blue side gaps",
             com.example.game.renderer.RoadSceneryFactory.SHOULDER_OUTER_X >= 90f)
         assertTrue("Border trees must spawn outside roadside vehicles",
-            TreeGenerator.BORDER_FOREST_MIN_X >= 9.0f)
+            TreeGenerator.BORDER_FOREST_MIN_X >= 11.8f)
         assertNotNull(com.example.game.data.LastForestDatabase.MIGRATION_2_3)
     }
 
