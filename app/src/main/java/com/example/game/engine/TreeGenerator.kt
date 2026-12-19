@@ -12,7 +12,7 @@ import kotlin.random.Random
  * - Guarantees at least 1 open safe lane on EVERY wave (zero impossible walls!)
  * - Mixes FULL_TRUNK (lane dodge), LOW_LOG (jumpable!), and HIGH_BRANCH (slidable!) obstacles
  * - Spawns collectible coin lines & jump arcs along safe lanes and over low logs
- * - Places decorative border jungle trees strictly outside vehicle/building corridors (>= 9.4m)
+ * - Places decorative border jungle trees beyond the full vehicle + canopy clearance corridor (>= 11.8m)
  */
 class TreeGenerator(
     private val random: Random = Random.Default,
@@ -25,8 +25,8 @@ class TreeGenerator(
         val LANE_XS = floatArrayOf(-LANE_WIDTH, 0f, LANE_WIDTH)
         const val HORIZON_SPAWN_Z = 96f
         const val RECYCLE_Z = -10f
-        // Strictly outside parked vehicles (±6.4m..7.0m) so trees NEVER overlap cars/motorcycles
-        const val BORDER_FOREST_MIN_X = 9.4f
+        // Keep trunks and wide canopies clear of parked cars/motorcycles (including foliage overhang).
+        const val BORDER_FOREST_MIN_X = 11.8f
         const val BORDER_FOREST_MAX_X = 24.5f
     }
 
