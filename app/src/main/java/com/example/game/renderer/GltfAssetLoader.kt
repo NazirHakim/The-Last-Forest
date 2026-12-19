@@ -1,0 +1,811 @@
+package com.example.game.renderer
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.opengl.GLES20
+import android.opengl.Matrix
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
+
+/**
+ * Runtime binary glTF 2.0 (.glb) loader supporting:
+ * - Static PBR meshes (e.g. models/tree_pine.glb, tree_oak.glb, etc.)
+ * - Rigged skeletal human character with keyframed Run animation (models/forest_wanderer.glb)
+ *
+ * When external studio-authored .glb files are placed under app/src/main/assets/models/,
+ * the renderer loads and animates them automatically with their embedded PBR textures.
+ */
+object GltfAssetLoader {
+
+    private const val GLB_MAGIC = 0x46546C67
+    private const val CHUNK_JSON = 0x4E4F534A
+    private const val CHUNK_BIN = 0x004E4942
+
+    fun tryLoadStaticModel(
+        context: Context?,
+        assetFileName: String,
+        fallbackTexSet: PbrTextureSet
+    ): LoadedStaticGltf? {
+        if (context == null) return null
+        val bytes = readAssetBytes(context, "models/$assetFileName") ?: return null
+        return runCatching {
+            val parsed = parseGlb(bytes)
+            val json = parsed.json
+            val bin = parsed.bin
+            val parts = mutableListOf<LoadedStaticPrimitive>()
+
+            val rootMeshes = json.optJSONArray("meshes") ?: return null
+            val nodes = json.optJSONArray("nodes") ?: JSONArray()
+            val scenes = json.optJSONArray("scenes") ?: JSONArray()
+            val rootNodes = if (scenes.length() > 0) {
+                scenes.getJSONObject(0).optJSONArray("nodes") ?: JSONArray()
+            } else {
+                JSONArray().apply { if (nodes.length() > 0) put(0) }
+            }
+
+            val textureCache = loadTextures(json, bin, fallbackTexSet)
+            val matList = json.optJSONArray("materials")
+
+            fun visitNode(nodeIdx: Int, parentMat: FloatArray) {
+                val node = nodes.getJSONObject(nodeIdx)
+                val local = readNodeMatrix(node)
+                val world = FloatArray(16)
+                Matrix.multiplyMM(world, 0, parentMat, 0, local, 0)
+
+                if (node.has("mesh")) {
+                    val meshObj = rootMeshes.getJSONObject(node.getInt("mesh"))
+                    val primitives = meshObj.getJSONArray("primitives")
+                    for (p in 0 until primitives.length()) {
+                        val prim = primitives.getJSONObject(p)
+                        val mode = prim.optInt("mode", 4)
+                        if (mode != 4) continue
+                        val built = buildStaticPrimitive(json, bin, prim, world, matList, textureCache, fallbackTexSet)
+                        if (built != null) parts.add(built)
+                    }
+                }
+                val children = node.optJSONArray("children")
+                if (children != null) {
+                    for (c in 0 until children.length()) {
+                        visitNode(children.getInt(c), world)
+                    }
+                }
+            }
+
+            val identity = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
+            if (rootNodes.length() > 0) {
+                for (i in 0 until rootNodes.length()) visitNode(rootNodes.getInt(i), identity)
+            } else {
+                val meshObj = rootMeshes.getJSONObject(0)
+                val primitives = meshObj.getJSONArray("primitives")
+                for (p in 0 until primitives.length()) {
+                    val prim = primitives.getJSONObject(p)
+                    val built = buildStaticPrimitive(json, bin, prim, identity, matList, textureCache, fallbackTexSet)
+                    if (built != null) parts.add(built)
+                }
+            }
+
+            if (parts.isEmpty()) null else LoadedStaticGltf(parts)
+        }.getOrNull()
+    }
+
+    fun tryLoadRiggedCharacter(
+        context: Context?,
+        assetFileName: String,
+        fallbackTexSet: PbrTextureSet
+    ): LoadedRiggedGltf? {
+        if (context == null) return null
+        val bytes = readAssetBytes(context, "models/$assetFileName") ?: return null
+        return runCatching {
+            val parsed = parseGlb(bytes)
+            val json = parsed.json
+            val bin = parsed.bin
+            val nodesArr = json.optJSONArray("nodes") ?: return null
+            val meshesArr = json.optJSONArray("meshes") ?: return null
+            val skinsArr = json.optJSONArray("skins")
+            val animsArr = json.optJSONArray("animations")
+            val matList = json.optJSONArray("materials")
+            val textureCache = loadTextures(json, bin, fallbackTexSet)
+
+            val nodeCount = nodesArr.length()
+            val glNodes = Array(nodeCount) { idx -> parseGlNode(nodesArr.getJSONObject(idx)) }
+            val parents = IntArray(nodeCount) { -1 }
+            for (i in 0 until nodeCount) {
+                for (ch in glNodes[i].children) {
+                    if (ch in 0 until nodeCount) parents[ch] = i
+                }
+            }
+
+            // Pick skin 0 if present
+            val skinObj = if (skinsArr != null && skinsArr.length() > 0) skinsArr.getJSONObject(0) else null
+            val jointIndices: IntArray = if (skinObj != null) {
+                val arr = skinObj.getJSONArray("joints")
+                IntArray(arr.length()) { arr.getInt(it) }
+            } else {
+                IntArray(0)
+            }
+            val invBindMatrices: FloatArray = if (skinObj != null && skinObj.has("inverseBindMatrices")) {
+                readFloatAccessor(json, bin, skinObj.getInt("inverseBindMatrices"))
+            } else {
+                FloatArray(jointIndices.size * 16).apply {
+                    for (j in jointIndices.indices) Matrix.setIdentityM(this, j * 16)
+                }
+            }
+
+            // Choose "Run" clip or animation 0
+            val animChannels = mutableListOf<GltfAnimChannel>()
+            var animDuration = 0.8f
+            if (animsArr != null && animsArr.length() > 0) {
+                var chosen = animsArr.getJSONObject(0)
+                for (a in 0 until animsArr.length()) {
+                    val cand = animsArr.getJSONObject(a)
+                    if (cand.optString("name").contains("run", ignoreCase = true)) {
+                        chosen = cand
+                        break
+                    }
+                }
+                val samplers = chosen.getJSONArray("samplers")
+                val channels = chosen.getJSONArray("channels")
+                var maxT = 0.1f
+                for (c in 0 until channels.length()) {
+                    val ch = channels.getJSONObject(c)
+                    val target = ch.getJSONObject("target")
+                    if (!target.has("node")) continue
+                    val targetNode = target.getInt("node")
+                    val path = target.getString("path")
+                    val sampler = samplers.getJSONObject(ch.getInt("sampler"))
+                    val inputTimes = readFloatAccessor(json, bin, sampler.getInt("input"))
+                    val outputVals = readFloatAccessor(json, bin, sampler.getInt("output"))
+                    if (inputTimes.isNotEmpty()) {
+                        maxT = max(maxT, inputTimes.last())
+                        animChannels.add(GltfAnimChannel(targetNode, path, inputTimes, outputVals))
+                    }
+                }
+                animDuration = maxT
+            }
+
+            // Collect skinned or mesh primitives
+            val primitives = mutableListOf<LoadedRiggedPrimitive>()
+            for (nIdx in 0 until nodeCount) {
+                val nObj = nodesArr.getJSONObject(nIdx)
+                if (!nObj.has("mesh")) continue
+                val meshObj = meshesArr.getJSONObject(nObj.getInt("mesh"))
+                val prims = meshObj.getJSONArray("primitives")
+                for (p in 0 until prims.length()) {
+                    val prim = prims.getJSONObject(p)
+                    if (prim.optInt("mode", 4) != 4) continue
+                    val riggedPrim = buildRiggedPrimitive(json, bin, prim, nIdx, matList, textureCache, fallbackTexSet)
+                    if (riggedPrim != null) primitives.add(riggedPrim)
+                }
+            }
+            if (primitives.isEmpty()) return null
+
+            LoadedRiggedGltf(
+                nodes = glNodes,
+                parents = parents,
+                jointIndices = jointIndices,
+                inverseBindMatrices = invBindMatrices,
+                animChannels = animChannels,
+                animDuration = animDuration,
+                primitives = primitives
+            )
+        }.getOrNull()
+    }
+
+    private fun readAssetBytes(context: Context, path: String): ByteArray? = try {
+        context.assets.open(path).use { it.readBytes() }
+    } catch (_: Throwable) {
+        null
+    }
+
+    private data class ParsedGlb(val json: JSONObject, val bin: ByteArray)
+
+    private fun parseGlb(bytes: ByteArray): ParsedGlb {
+        val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val magic = bb.int
+        val version = bb.int
+        bb.int // length
+        require(magic == GLB_MAGIC && version == 2) { "Unsupported GLB header" }
+
+        var jsonStr: String? = null
+        var binChunk: ByteArray = ByteArray(0)
+        while (bb.remaining() >= 8) {
+            val chunkLen = bb.int
+            val chunkType = bb.int
+            val data = ByteArray(chunkLen)
+            bb.get(data)
+            when (chunkType) {
+                CHUNK_JSON -> jsonStr = String(data, Charsets.UTF_8)
+                CHUNK_BIN -> binChunk = data
+            }
+        }
+        return ParsedGlb(JSONObject(jsonStr ?: "{}"), binChunk)
+    }
+
+    private fun loadTextures(json: JSONObject, bin: ByteArray, fallback: PbrTextureSet): IntArray {
+        val textures = json.optJSONArray("textures") ?: return IntArray(0)
+        val images = json.optJSONArray("images") ?: return IntArray(0)
+        val bufferViews = json.optJSONArray("bufferViews") ?: return IntArray(0)
+        val out = IntArray(textures.length()) { fallback.whiteDefault }
+
+        for (i in 0 until textures.length()) {
+            val texObj = textures.getJSONObject(i)
+            val srcIdx = texObj.optInt("source", -1)
+            if (srcIdx !in 0 until images.length()) continue
+            val imgObj = images.getJSONObject(srcIdx)
+            val bvIdx = imgObj.optInt("bufferView", -1)
+            if (bvIdx !in 0 until bufferViews.length()) continue
+            val bv = bufferViews.getJSONObject(bvIdx)
+            val offset = bv.optInt("byteOffset", 0)
+            val len = bv.getInt("byteLength")
+            if (offset + len > bin.size) continue
+            val bmp = BitmapFactory.decodeByteArray(bin, offset, len)
+            if (bmp != null) {
+                out[i] = PbrTextureFactory.uploadBitmap(bmp, repeat = true)
+                bmp.recycle()
+            }
+        }
+        return out
+    }
+
+    private fun resolveMaterial(
+        matIdx: Int,
+        matList: JSONArray?,
+        textures: IntArray,
+        fallback: PbrTextureSet
+    ): Triple<Int, Int, FloatArray> {
+        var albedoTex = fallback.whiteDefault
+        var normalTex = fallback.flatNormalDefault
+        val tint = floatArrayOf(1f, 1f, 1f)
+        if (matList != null && matIdx in 0 until matList.length()) {
+            val mat = matList.getJSONObject(matIdx)
+            val pbr = mat.optJSONObject("pbrMetallicRoughness")
+            if (pbr != null) {
+                val factor = pbr.optJSONArray("baseColorFactor")
+                if (factor != null && factor.length() >= 3) {
+                    tint[0] = factor.getDouble(0).toFloat()
+                    tint[1] = factor.getDouble(1).toFloat()
+                    tint[2] = factor.getDouble(2).toFloat()
+                }
+                val baseTex = pbr.optJSONObject("baseColorTexture")
+                if (baseTex != null) {
+                    val idx = baseTex.optInt("index", -1)
+                    if (idx in textures.indices) albedoTex = textures[idx]
+                }
+            }
+            val nTex = mat.optJSONObject("normalTexture")
+            if (nTex != null) {
+                val idx = nTex.optInt("index", -1)
+                if (idx in textures.indices) normalTex = textures[idx]
+            }
+        }
+        return Triple(albedoTex, normalTex, tint)
+    }
+
+    private fun buildStaticPrimitive(
+        json: JSONObject,
+        bin: ByteArray,
+        prim: JSONObject,
+        worldMat: FloatArray,
+        matList: JSONArray?,
+        textures: IntArray,
+        fallback: PbrTextureSet
+    ): LoadedStaticPrimitive? {
+        val attrs = prim.getJSONObject("attributes")
+        if (!attrs.has("POSITION")) return null
+        val positions = readFloatAccessor(json, bin, attrs.getInt("POSITION"))
+        val normals = if (attrs.has("NORMAL")) readFloatAccessor(json, bin, attrs.getInt("NORMAL")) else FloatArray(positions.size)
+        val uvs = if (attrs.has("TEXCOORD_0")) readFloatAccessor(json, bin, attrs.getInt("TEXCOORD_0")) else FloatArray((positions.size / 3) * 2)
+        val indices = if (prim.has("indices")) readIndicesAccessor(json, bin, prim.getInt("indices")) else IntArray(positions.size / 3) { it }
+
+        val matIdx = prim.optInt("material", -1)
+        val (albedoTex, normalTex, tint) = resolveMaterial(matIdx, matList, textures, fallback)
+
+        val interleaved = FloatArray(indices.size * GpuMesh.FLOATS_PER_VERTEX)
+        val normalMat = FloatArray(16)
+        Matrix.invertM(normalMat, 0, worldMat, 0)
+        val posIn = FloatArray(4)
+        val posOut = FloatArray(4)
+
+        var ptr = 0
+        for (idx in indices) {
+            val v3 = idx * 3
+            val v2 = idx * 2
+            posIn[0] = positions[v3]; posIn[1] = positions[v3 + 1]; posIn[2] = positions[v3 + 2]; posIn[3] = 1f
+            Matrix.multiplyMV(posOut, 0, worldMat, 0, posIn, 0)
+
+            var nx = if (v3 + 2 < normals.size) normals[v3] else 0f
+            var ny = if (v3 + 2 < normals.size) normals[v3 + 1] else 1f
+            var nz = if (v3 + 2 < normals.size) normals[v3 + 2] else 0f
+            val tx = worldMat[0] * nx + worldMat[4] * ny + worldMat[8] * nz
+            val ty = worldMat[1] * nx + worldMat[5] * ny + worldMat[9] * nz
+            val tz = worldMat[2] * nx + worldMat[6] * ny + worldMat[10] * nz
+            val nLen = sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(1e-5f)
+            nx = tx / nLen; ny = ty / nLen; nz = tz / nLen
+
+            interleaved[ptr++] = posOut[0]
+            interleaved[ptr++] = posOut[1]
+            interleaved[ptr++] = posOut[2]
+            interleaved[ptr++] = nx
+            interleaved[ptr++] = ny
+            interleaved[ptr++] = nz
+            interleaved[ptr++] = tint[0]
+            interleaved[ptr++] = tint[1]
+            interleaved[ptr++] = tint[2]
+            interleaved[ptr++] = if (v2 + 1 < uvs.size) uvs[v2] else 0f
+            interleaved[ptr++] = if (v2 + 1 < uvs.size) uvs[v2 + 1] else 0f
+        }
+        val gpu = GpuMesh(interleaved).apply { uploadToGpu() }
+        return LoadedStaticPrimitive(gpu, albedoTex, normalTex)
+    }
+
+    private fun buildRiggedPrimitive(
+        json: JSONObject,
+        bin: ByteArray,
+        prim: JSONObject,
+        nodeIdx: Int,
+        matList: JSONArray?,
+        textures: IntArray,
+        fallback: PbrTextureSet
+    ): LoadedRiggedPrimitive? {
+        val attrs = prim.getJSONObject("attributes")
+        if (!attrs.has("POSITION")) return null
+        val pos = readFloatAccessor(json, bin, attrs.getInt("POSITION"))
+        val norm = if (attrs.has("NORMAL")) readFloatAccessor(json, bin, attrs.getInt("NORMAL")) else FloatArray(pos.size)
+        val uv = if (attrs.has("TEXCOORD_0")) readFloatAccessor(json, bin, attrs.getInt("TEXCOORD_0")) else FloatArray((pos.size / 3) * 2)
+        val joints = if (attrs.has("JOINTS_0")) readJointsAccessor(json, bin, attrs.getInt("JOINTS_0")) else null
+        val weights = if (attrs.has("WEIGHTS_0")) readWeightsAccessor(json, bin, attrs.getInt("WEIGHTS_0")) else null
+        val indices = if (prim.has("indices")) readIndicesAccessor(json, bin, prim.getInt("indices")) else IntArray(pos.size / 3) { it }
+        val matIdx = prim.optInt("material", -1)
+        val (albedoTex, normalTex, tint) = resolveMaterial(matIdx, matList, textures, fallback)
+
+        val vertexCount = indices.size
+        val vboBuffer = ByteBuffer.allocateDirect(vertexCount * GpuMesh.FLOATS_PER_VERTEX * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+        val ids = IntArray(1)
+        GLES20.glGenBuffers(1, ids, 0)
+        val vboId = ids[0]
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vertexCount * GpuMesh.FLOATS_PER_VERTEX * 4, null, GLES20.GL_DYNAMIC_DRAW)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+
+        return LoadedRiggedPrimitive(
+            nodeIndex = nodeIdx,
+            positions = pos,
+            normals = norm,
+            uvs = uv,
+            joints = joints,
+            weights = weights,
+            indices = indices,
+            tint = tint,
+            albedoTex = albedoTex,
+            normalTex = normalTex,
+            vboId = vboId,
+            staging = FloatArray(vertexCount * GpuMesh.FLOATS_PER_VERTEX),
+            buffer = vboBuffer
+        )
+    }
+
+    private fun readNodeMatrix(node: JSONObject): FloatArray {
+        val m = FloatArray(16)
+        if (node.has("matrix")) {
+            val arr = node.getJSONArray("matrix")
+            for (i in 0 until 16) m[i] = arr.getDouble(i).toFloat()
+            return m
+        }
+        Matrix.setIdentityM(m, 0)
+        val t = node.optJSONArray("translation")
+        val r = node.optJSONArray("rotation")
+        val s = node.optJSONArray("scale")
+        if (t != null && t.length() >= 3) {
+            Matrix.translateM(m, 0, t.getDouble(0).toFloat(), t.getDouble(1).toFloat(), t.getDouble(2).toFloat())
+        }
+        if (r != null && r.length() >= 4) {
+            val rotMat = quatToMatrix(r.getDouble(0).toFloat(), r.getDouble(1).toFloat(), r.getDouble(2).toFloat(), r.getDouble(3).toFloat())
+            val tmp = FloatArray(16)
+            Matrix.multiplyMM(tmp, 0, m, 0, rotMat, 0)
+            System.arraycopy(tmp, 0, m, 0, 16)
+        }
+        if (s != null && s.length() >= 3) {
+            Matrix.scaleM(m, 0, s.getDouble(0).toFloat(), s.getDouble(1).toFloat(), s.getDouble(2).toFloat())
+        }
+        return m
+    }
+
+    private fun parseGlNode(node: JSONObject): GlNodeData {
+        val t = floatArrayOf(0f, 0f, 0f)
+        val r = floatArrayOf(0f, 0f, 0f, 1f)
+        val s = floatArrayOf(1f, 1f, 1f)
+        node.optJSONArray("translation")?.let {
+            t[0] = it.getDouble(0).toFloat(); t[1] = it.getDouble(1).toFloat(); t[2] = it.getDouble(2).toFloat()
+        }
+        node.optJSONArray("rotation")?.let {
+            r[0] = it.getDouble(0).toFloat(); r[1] = it.getDouble(1).toFloat(); r[2] = it.getDouble(2).toFloat(); r[3] = it.getDouble(3).toFloat()
+        }
+        node.optJSONArray("scale")?.let {
+            s[0] = it.getDouble(0).toFloat(); s[1] = it.getDouble(1).toFloat(); s[2] = it.getDouble(2).toFloat()
+        }
+        val chArr = node.optJSONArray("children")
+        val children = if (chArr != null) IntArray(chArr.length()) { chArr.getInt(it) } else IntArray(0)
+        return GlNodeData(t, r, s, children)
+    }
+
+    private fun accessorRange(json: JSONObject, accIdx: Int): Triple<Int, Int, Int> {
+        val acc = json.getJSONArray("accessors").getJSONObject(accIdx)
+        val bv = json.getJSONArray("bufferViews").getJSONObject(acc.getInt("bufferView"))
+        val byteOffset = bv.optInt("byteOffset", 0) + acc.optInt("byteOffset", 0)
+        val count = acc.getInt("count")
+        val compType = acc.getInt("componentType")
+        val typeStr = acc.getString("type")
+        val numComps = when (typeStr) {
+            "SCALAR" -> 1
+            "VEC2" -> 2
+            "VEC3" -> 3
+            "VEC4" -> 4
+            "MAT4" -> 16
+            else -> 1
+        }
+        val stride = bv.optInt("byteStride", 0)
+        return Triple(byteOffset, count * numComps, (compType shl 16) or stride)
+    }
+
+    private fun readFloatAccessor(json: JSONObject, bin: ByteArray, accIdx: Int): FloatArray {
+        val acc = json.getJSONArray("accessors").getJSONObject(accIdx)
+        val bv = json.getJSONArray("bufferViews").getJSONObject(acc.getInt("bufferView"))
+        val baseOffset = bv.optInt("byteOffset", 0) + acc.optInt("byteOffset", 0)
+        val count = acc.getInt("count")
+        val comps = when (acc.getString("type")) {
+            "SCALAR" -> 1; "VEC2" -> 2; "VEC3" -> 3; "VEC4" -> 4; "MAT4" -> 16; else -> 1
+        }
+        val stride = bv.optInt("byteStride", comps * 4).coerceAtLeast(comps * 4)
+        val out = FloatArray(count * comps)
+        val bb = ByteBuffer.wrap(bin).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until count) {
+            val rowOff = baseOffset + i * stride
+            for (c in 0 until comps) {
+                out[i * comps + c] = bb.getFloat(rowOff + c * 4)
+            }
+        }
+        return out
+    }
+
+    private fun readIndicesAccessor(json: JSONObject, bin: ByteArray, accIdx: Int): IntArray {
+        val acc = json.getJSONArray("accessors").getJSONObject(accIdx)
+        val bv = json.getJSONArray("bufferViews").getJSONObject(acc.getInt("bufferView"))
+        val baseOffset = bv.optInt("byteOffset", 0) + acc.optInt("byteOffset", 0)
+        val count = acc.getInt("count")
+        val compType = acc.getInt("componentType")
+        val bb = ByteBuffer.wrap(bin).order(ByteOrder.LITTLE_ENDIAN)
+        return IntArray(count) { i ->
+            when (compType) {
+                5121 -> bin[baseOffset + i].toInt() and 0xFF
+                5123 -> bb.getShort(baseOffset + i * 2).toInt() and 0xFFFF
+                5125 -> bb.getInt(baseOffset + i * 4)
+                else -> i
+            }
+        }
+    }
+
+    private fun readJointsAccessor(json: JSONObject, bin: ByteArray, accIdx: Int): IntArray {
+        val acc = json.getJSONArray("accessors").getJSONObject(accIdx)
+        val bv = json.getJSONArray("bufferViews").getJSONObject(acc.getInt("bufferView"))
+        val baseOffset = bv.optInt("byteOffset", 0) + acc.optInt("byteOffset", 0)
+        val count = acc.getInt("count")
+        val compType = acc.getInt("componentType")
+        val compBytes = if (compType == 5123) 2 else 1
+        val stride = bv.optInt("byteStride", 4 * compBytes).coerceAtLeast(4 * compBytes)
+        val bb = ByteBuffer.wrap(bin).order(ByteOrder.LITTLE_ENDIAN)
+        val out = IntArray(count * 4)
+        for (i in 0 until count) {
+            val row = baseOffset + i * stride
+            for (c in 0 until 4) {
+                out[i * 4 + c] = if (compType == 5123) {
+                    bb.getShort(row + c * 2).toInt() and 0xFFFF
+                } else {
+                    bin[row + c].toInt() and 0xFF
+                }
+            }
+        }
+        return out
+    }
+
+    private fun readWeightsAccessor(json: JSONObject, bin: ByteArray, accIdx: Int): FloatArray {
+        val acc = json.getJSONArray("accessors").getJSONObject(accIdx)
+        val bv = json.getJSONArray("bufferViews").getJSONObject(acc.getInt("bufferView"))
+        val baseOffset = bv.optInt("byteOffset", 0) + acc.optInt("byteOffset", 0)
+        val count = acc.getInt("count")
+        val compType = acc.getInt("componentType")
+        val compBytes = when (compType) { 5126 -> 4; 5123 -> 2; else -> 1 }
+        val stride = bv.optInt("byteStride", 4 * compBytes).coerceAtLeast(4 * compBytes)
+        val bb = ByteBuffer.wrap(bin).order(ByteOrder.LITTLE_ENDIAN)
+        val out = FloatArray(count * 4)
+        for (i in 0 until count) {
+            val row = baseOffset + i * stride
+            for (c in 0 until 4) {
+                out[i * 4 + c] = when (compType) {
+                    5126 -> bb.getFloat(row + c * 4)
+                    5123 -> (bb.getShort(row + c * 2).toInt() and 0xFFFF) / 65535f
+                    else -> (bin[row + c].toInt() and 0xFF) / 255f
+                }
+            }
+        }
+        return out
+    }
+
+    internal fun quatToMatrix(qx: Float, qy: Float, qz: Float, qw: Float): FloatArray {
+        val xx = qx * qx; val yy = qy * qy; val zz = qz * qz
+        val xy = qx * qy; val xz = qx * qz; val yz = qy * qz
+        val wx = qw * qx; val wy = qw * qy; val wz = qw * qz
+        return floatArrayOf(
+            1f - 2f * (yy + zz), 2f * (xy + wz), 2f * (xz - wy), 0f,
+            2f * (xy - wz), 1f - 2f * (xx + zz), 2f * (yz + wx), 0f,
+            2f * (xz + wy), 2f * (yz - wx), 1f - 2f * (xx + yy), 0f,
+            0f, 0f, 0f, 1f
+        )
+    }
+}
+
+data class LoadedStaticPrimitive(
+    val mesh: GpuMesh,
+    val albedoTex: Int,
+    val normalTex: Int
+)
+
+class LoadedStaticGltf(val primitives: List<LoadedStaticPrimitive>) {
+    fun draw(shader: ShaderProgram) {
+        for (p in primitives) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, p.albedoTex)
+            GLES20.glUniform1i(shader.uAlbedoMap, 0)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, p.normalTex)
+            GLES20.glUniform1i(shader.uNormalRoughMap, 1)
+            p.mesh.draw(shader)
+        }
+    }
+}
+
+data class GlNodeData(
+    val baseTranslation: FloatArray,
+    val baseRotation: FloatArray,
+    val baseScale: FloatArray,
+    val children: IntArray
+)
+
+data class GltfAnimChannel(
+    val targetNode: Int,
+    val path: String,
+    val times: FloatArray,
+    val values: FloatArray
+)
+
+class LoadedRiggedPrimitive(
+    val nodeIndex: Int,
+    val positions: FloatArray,
+    val normals: FloatArray,
+    val uvs: FloatArray,
+    val joints: IntArray?,
+    val weights: FloatArray?,
+    val indices: IntArray,
+    val tint: FloatArray,
+    val albedoTex: Int,
+    val normalTex: Int,
+    val vboId: Int,
+    val staging: FloatArray,
+    val buffer: FloatBuffer
+)
+
+class LoadedRiggedGltf(
+    private val nodes: Array<GlNodeData>,
+    private val parents: IntArray,
+    private val jointIndices: IntArray,
+    private val inverseBindMatrices: FloatArray,
+    private val animChannels: List<GltfAnimChannel>,
+    private val animDuration: Float,
+    private val primitives: List<LoadedRiggedPrimitive>
+) {
+    private val nodeT = Array(nodes.size) { FloatArray(3) }
+    private val nodeR = Array(nodes.size) { FloatArray(4) }
+    private val nodeS = Array(nodes.size) { FloatArray(3) }
+    private val worldMats = Array(nodes.size) { FloatArray(16) }
+    private val jointMats = Array(jointIndices.size.coerceAtLeast(1)) { FloatArray(16) }
+    private val localTmp = FloatArray(16)
+    private val rotTmp = FloatArray(16)
+
+    fun updateAndDraw(shader: ShaderProgram, timeSec: Float, tintOverride: FloatArray) {
+        val sampleTime = if (animDuration > 0.001f) (timeSec % animDuration) else 0f
+        for (i in nodes.indices) {
+            System.arraycopy(nodes[i].baseTranslation, 0, nodeT[i], 0, 3)
+            System.arraycopy(nodes[i].baseRotation, 0, nodeR[i], 0, 4)
+            System.arraycopy(nodes[i].baseScale, 0, nodeS[i], 0, 3)
+        }
+
+        for (ch in animChannels) {
+            val n = ch.targetNode
+            if (n !in nodes.indices) continue
+            sampleChannel(ch, sampleTime, nodeT[n], nodeR[n], nodeS[n])
+        }
+
+        // Compute hierarchical transforms (topological order safe for non-ordered glTF nodes via memoized recursion)
+        val computed = BooleanArray(nodes.size)
+        fun evalWorld(idx: Int) {
+            if (computed[idx]) return
+            val p = parents[idx]
+            if (p in nodes.indices) evalWorld(p)
+            Matrix.setIdentityM(localTmp, 0)
+            Matrix.translateM(localTmp, 0, nodeT[idx][0], nodeT[idx][1], nodeT[idx][2])
+            val r = nodeR[idx]
+            val rm = GltfAssetLoader.quatToMatrix(r[0], r[1], r[2], r[3])
+            Matrix.multiplyMM(rotTmp, 0, localTmp, 0, rm, 0)
+            Matrix.scaleM(rotTmp, 0, nodeS[idx][0], nodeS[idx][1], nodeS[idx][2])
+            if (p in nodes.indices) {
+                Matrix.multiplyMM(worldMats[idx], 0, worldMats[p], 0, rotTmp, 0)
+            } else {
+                System.arraycopy(rotTmp, 0, worldMats[idx], 0, 16)
+            }
+            computed[idx] = true
+        }
+        for (i in nodes.indices) evalWorld(i)
+
+        for (j in jointIndices.indices) {
+            val nIdx = jointIndices[j]
+            Matrix.multiplyMM(jointMats[j], 0, worldMats[nIdx], 0, inverseBindMatrices, j * 16)
+        }
+
+        for (prim in primitives) {
+            skinAndUpload(prim, tintOverride)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, prim.albedoTex)
+            GLES20.glUniform1i(shader.uAlbedoMap, 0)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, prim.normalTex)
+            GLES20.glUniform1i(shader.uNormalRoughMap, 1)
+
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, prim.vboId)
+            val stride = GpuMesh.FLOATS_PER_VERTEX * 4
+            GLES20.glEnableVertexAttribArray(shader.aPosition)
+            GLES20.glVertexAttribPointer(shader.aPosition, 3, GLES20.GL_FLOAT, false, stride, 0)
+            GLES20.glEnableVertexAttribArray(shader.aNormal)
+            GLES20.glVertexAttribPointer(shader.aNormal, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
+            GLES20.glEnableVertexAttribArray(shader.aColor)
+            GLES20.glVertexAttribPointer(shader.aColor, 3, GLES20.GL_FLOAT, false, stride, 6 * 4)
+            GLES20.glEnableVertexAttribArray(shader.aTexCoord)
+            GLES20.glVertexAttribPointer(shader.aTexCoord, 2, GLES20.GL_FLOAT, false, stride, 9 * 4)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, prim.indices.size)
+            GLES20.glDisableVertexAttribArray(shader.aPosition)
+            GLES20.glDisableVertexAttribArray(shader.aNormal)
+            GLES20.glDisableVertexAttribArray(shader.aColor)
+            GLES20.glDisableVertexAttribArray(shader.aTexCoord)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        }
+    }
+
+    private fun skinAndUpload(prim: LoadedRiggedPrimitive, tint: FloatArray) {
+        val jArr = prim.joints
+        val wArr = prim.weights
+        val fallbackMat = worldMats[prim.nodeIndex]
+        val st = prim.staging
+        var ptr = 0
+
+        for (idx in prim.indices) {
+            val v3 = idx * 3
+            val v2 = idx * 2
+            val px = prim.positions[v3]; val py = prim.positions[v3 + 1]; val pz = prim.positions[v3 + 2]
+            val nx = if (v3 + 2 < prim.normals.size) prim.normals[v3] else 0f
+            val ny = if (v3 + 2 < prim.normals.size) prim.normals[v3 + 1] else 1f
+            val nz = if (v3 + 2 < prim.normals.size) prim.normals[v3 + 2] else 0f
+
+            var sx = 0f; var sy = 0f; var sz = 0f
+            var snx = 0f; var sny = 0f; var snz = 0f
+
+            if (wArr != null && jArr != null && jointIndices.isNotEmpty()) {
+                val j4 = idx * 4
+                for (k in 0 until 4) {
+                    val w = wArr[j4 + k]
+                    if (w <= 0.0001f) continue
+                    val ji = jArr[j4 + k].coerceIn(0, jointMats.size - 1)
+                    val m = jointMats[ji]
+                    sx += w * (m[0] * px + m[4] * py + m[8] * pz + m[12])
+                    sy += w * (m[1] * px + m[5] * py + m[9] * pz + m[13])
+                    sz += w * (m[2] * px + m[6] * py + m[10] * pz + m[14])
+                    snx += w * (m[0] * nx + m[4] * ny + m[8] * nz)
+                    sny += w * (m[1] * nx + m[5] * ny + m[9] * nz)
+                    snz += w * (m[2] * nx + m[6] * ny + m[10] * nz)
+                }
+            } else {
+                sx = fallbackMat[0] * px + fallbackMat[4] * py + fallbackMat[8] * pz + fallbackMat[12]
+                sy = fallbackMat[1] * px + fallbackMat[5] * py + fallbackMat[9] * pz + fallbackMat[13]
+                sz = fallbackMat[2] * px + fallbackMat[6] * py + fallbackMat[10] * pz + fallbackMat[14]
+                snx = fallbackMat[0] * nx + fallbackMat[4] * ny + fallbackMat[8] * nz
+                sny = fallbackMat[1] * nx + fallbackMat[5] * ny + fallbackMat[9] * nz
+                snz = fallbackMat[2] * nx + fallbackMat[6] * ny + fallbackMat[10] * nz
+            }
+
+            val nLen = sqrt(snx * snx + sny * sny + snz * snz).coerceAtLeast(1e-5f)
+            st[ptr++] = sx
+            st[ptr++] = sy
+            st[ptr++] = sz
+            st[ptr++] = snx / nLen
+            st[ptr++] = sny / nLen
+            st[ptr++] = snz / nLen
+            st[ptr++] = prim.tint[0] * tint[0]
+            st[ptr++] = prim.tint[1] * tint[1]
+            st[ptr++] = prim.tint[2] * tint[2]
+            st[ptr++] = if (v2 + 1 < prim.uvs.size) prim.uvs[v2] else 0f
+            st[ptr++] = if (v2 + 1 < prim.uvs.size) prim.uvs[v2 + 1] else 0f
+        }
+
+        prim.buffer.position(0)
+        prim.buffer.put(st, 0, ptr)
+        prim.buffer.position(0)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, prim.vboId)
+        GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, ptr * 4, prim.buffer)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+    }
+
+    private fun sampleChannel(
+        ch: GltfAnimChannel,
+        t: Float,
+        outT: FloatArray,
+        outR: FloatArray,
+        outS: FloatArray
+    ) {
+        val times = ch.times
+        if (times.isEmpty()) return
+        var i0 = 0
+        var i1 = 0
+        var alpha = 0f
+        if (t <= times[0]) {
+            i0 = 0; i1 = 0
+        } else if (t >= times.last()) {
+            i0 = times.lastIndex; i1 = i0
+        } else {
+            for (k in 0 until times.lastIndex) {
+                if (t >= times[k] && t <= times[k + 1]) {
+                    i0 = k; i1 = k + 1
+                    val span = (times[k + 1] - times[k]).coerceAtLeast(1e-5f)
+                    alpha = ((t - times[k]) / span).coerceIn(0f, 1f)
+                    break
+                }
+            }
+        }
+        when (ch.path) {
+            "translation" -> {
+                for (c in 0 until 3) {
+                    val a = ch.values[i0 * 3 + c]
+                    val b = ch.values[i1 * 3 + c]
+                    outT[c] = a + (b - a) * alpha
+                }
+            }
+            "scale" -> {
+                for (c in 0 until 3) {
+                    val a = ch.values[i0 * 3 + c]
+                    val b = ch.values[i1 * 3 + c]
+                    outS[c] = a + (b - a) * alpha
+                }
+            }
+            "rotation" -> {
+                var ax = ch.values[i0 * 4]; var ay = ch.values[i0 * 4 + 1]
+                var az = ch.values[i0 * 4 + 2]; var aw = ch.values[i0 * 4 + 3]
+                var bx = ch.values[i1 * 4]; var by = ch.values[i1 * 4 + 1]
+                var bz = ch.values[i1 * 4 + 2]; var bw = ch.values[i1 * 4 + 3]
+                val dot = ax * bx + ay * by + az * bz + aw * bw
+                if (dot < 0f) {
+                    bx = -bx; by = -by; bz = -bz; bw = -bw
+                }
+                val rx = ax + (bx - ax) * alpha
+                val ry = ay + (by - ay) * alpha
+                val rz = az + (bz - az) * alpha
+                val rw = aw + (bw - aw) * alpha
+                val len = sqrt(rx * rx + ry * ry + rz * rz + rw * rw).coerceAtLeast(1e-5f)
+                outR[0] = rx / len; outR[1] = ry / len; outR[2] = rz / len; outR[3] = rw / len
+            }
+        }
+    }
+}
