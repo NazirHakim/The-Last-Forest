@@ -28,6 +28,7 @@ class PlayerController {
         const val GRAVITY = 31.0f
         const val FAST_FALL_VELOCITY = -17.5f
         const val SLIDE_DURATION = 0.68f
+        const val LANDING_DURATION = 0.22f
     }
 
     var x: Float = 0f
@@ -49,12 +50,17 @@ class PlayerController {
         private set
     var slideTimer: Float = 0f
         private set
+    var landingTimer: Float = 0f
+        private set
 
     private var laneTargetActive: Boolean = false
     private var pendingSlideOnLand: Boolean = false
 
     val slideProgress: Float
         get() = if (isSliding) (1f - slideTimer / SLIDE_DURATION).coerceIn(0f, 1f) else 0f
+
+    val landingProgress: Float
+        get() = if (landingTimer > 0f) (1f - landingTimer / LANDING_DURATION).coerceIn(0f, 1f) else 0f
 
     fun reset() {
         x = 0f
@@ -66,6 +72,7 @@ class PlayerController {
         isJumping = false
         isSliding = false
         slideTimer = 0f
+        landingTimer = 0f
         laneTargetActive = false
         pendingSlideOnLand = false
     }
@@ -173,8 +180,13 @@ class PlayerController {
                     pendingSlideOnLand = false
                     isSliding = true
                     slideTimer = SLIDE_DURATION
+                    landingTimer = 0f
+                } else {
+                    landingTimer = LANDING_DURATION
                 }
             }
+        } else if (landingTimer > 0f) {
+            landingTimer = (landingTimer - dt).coerceAtLeast(0f)
         }
 
         // Slide timer

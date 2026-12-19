@@ -1,5 +1,6 @@
 package com.example.game.engine
 
+import com.example.game.model.CoinBurstParticle
 import com.example.game.model.CoinItem
 import com.example.game.model.ControlMode
 import com.example.game.model.DifficultyStage
@@ -8,7 +9,10 @@ import com.example.game.model.PlayerRenderSnapshot
 import com.example.game.model.RoadSegment
 import com.example.game.model.TreeObstacle
 import com.example.game.model.WeatherMode
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.random.Random
 
 interface GameEngineListener {
@@ -37,11 +41,14 @@ class GameEngine(
         const val ROAD_RECYCLE_Z = -24f
         private const val PASS_SCORE_Z = -0.60f
         private const val PARTICLE_POOL_SIZE = 160
+        private const val COIN_BURST_POOL_SIZE = 24
     }
 
     val trees: List<TreeObstacle> get() = treeGenerator.pool
     val coins: List<CoinItem> get() = treeGenerator.coinPool
     val particles: List<ForestParticle> = List(PARTICLE_POOL_SIZE) { ForestParticle() }
+    val coinBursts: List<CoinBurstParticle> = List(COIN_BURST_POOL_SIZE) { CoinBurstParticle() }
+    private var nextCoinBurstIdx = 0
     val roadSegments: List<RoadSegment> = List(ROAD_SEGMENT_COUNT) { idx ->
         RoadSegment(z = -20f + idx * ROAD_SEGMENT_LENGTH, seedIndex = idx)
     }
@@ -136,6 +143,7 @@ class GameEngine(
         resetRoadSegments()
         treeGenerator.resetAndSeedInitialForest()
         seedParticles()
+        resetCoinBursts()
     }
 
     fun seedAmbientBackground() {
@@ -146,6 +154,7 @@ class GameEngine(
         resetRoadSegments()
         treeGenerator.resetAndSeedInitialForest()
         seedParticles()
+        resetCoinBursts()
     }
 
     fun stepAmbient(rawDt: Float) {
@@ -164,6 +173,7 @@ class GameEngine(
         )
         treeGenerator.update(distance, elapsedSeconds = 0f, borderDensityScale = 0.85f)
         updateParticles(dt, ambientSpeed)
+        updateCoinBursts(dt)
     }
 
     fun stepGameplay(rawDt: Float) {
@@ -218,6 +228,7 @@ class GameEngine(
             borderDensityScale = particleDensity.coerceAtLeast(0.55f)
         )
         updateParticles(dt, speed)
+        updateCoinBursts(dt)
 
         // Score strictly once per playable obstacle passed behind player
         for (tree in trees) {
@@ -228,13 +239,14 @@ class GameEngine(
             }
         }
 
-        // Collect golden coins
+        // Collect golden coins & emit radial sparkle burst
         val picked = CollisionDetector.collectCoins(
             playerX = playerController.x,
             playerY = playerController.y,
             playerZ = PlayerController.PLAYER_Z,
             isSliding = playerController.isSliding,
-            coins = coins
+            coins = coins,
+            onCollected = { cx, cy, cz -> emitCoinBurst(cx, cy, cz) }
         )
         if (picked > 0) {
             coinsCollected += picked
@@ -274,6 +286,8 @@ class GameEngine(
             isJumping = playerController.isJumping,
             isSliding = playerController.isSliding,
             slideProgress = playerController.slideProgress,
+            landingProgress = playerController.landingProgress,
+            isIdle = !isRunning,
             laneIndex = playerController.laneIndex,
             score = score,
             coinsCollected = coinsCollected,
@@ -358,6 +372,49 @@ class GameEngine(
                     p.x = -16f + random.nextFloat() * 14f
                 }
             }
+        }
+    }
+
+    private fun resetCoinBursts() {
+        for (b in coinBursts) {
+            b.active = false
+            b.age = 0f
+        }
+        nextCoinBurstIdx = 0
+    }
+
+    fun emitCoinBurst(x: Float, y: Float, z: Float) {
+        val burstCount = 8
+        for (k in 0 until burstCount) {
+            val b = coinBursts[nextCoinBurstIdx % coinBursts.size]
+            nextCoinBurstIdx++
+            val ang = (k.toFloat() / burstCount) * (PI.toFloat() * 2f) + random.nextFloat() * 0.35f
+            val speed = 1.6f + random.nextFloat() * 1.4f
+            b.active = true
+            b.x = x
+            b.y = y
+            b.z = z
+            b.vx = cos(ang) * speed
+            b.vy = sin(ang) * speed * 0.85f + 1.2f
+            b.vz = (random.nextFloat() - 0.5f) * 0.9f
+            b.age = 0f
+            b.maxAge = 0.36f + random.nextFloat() * 0.16f
+            b.size = 0.14f + random.nextFloat() * 0.12f
+        }
+    }
+
+    private fun updateCoinBursts(dt: Float) {
+        for (b in coinBursts) {
+            if (!b.active) continue
+            b.age += dt
+            if (b.age >= b.maxAge) {
+                b.active = false
+                continue
+            }
+            b.x += b.vx * dt
+            b.y += b.vy * dt
+            b.z += b.vz * dt
+            b.vy -= 3.8f * dt
         }
     }
 }

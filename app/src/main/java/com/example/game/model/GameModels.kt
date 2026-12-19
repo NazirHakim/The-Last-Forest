@@ -92,6 +92,32 @@ enum class WeatherMode(
     }
 }
 
+enum class TimeOfDayMode(
+    val id: String,
+    val displayName: String,
+    val subtitle: String
+) {
+    AUTO(
+        id = "auto",
+        displayName = "Auto",
+        subtitle = "Follow each world's native dusk, day, or night mood"
+    ),
+    DAY(
+        id = "day",
+        displayName = "Day",
+        subtitle = "Crisp natural daylight with elevated sun & warm sky bounce"
+    ),
+    NIGHT(
+        id = "night",
+        displayName = "Night",
+        subtitle = "Deep slate-blue starry sky, cool moonlight & warm lamps"
+    );
+
+    companion object {
+        fun fromId(id: String): TimeOfDayMode = entries.find { it.id == id } ?: AUTO
+    }
+}
+
 enum class AudioMode(
     val id: String,
     val displayName: String,
@@ -1177,6 +1203,19 @@ class ForestParticle {
     var phase: Float = 0f
 }
 
+class CoinBurstParticle {
+    var active: Boolean = false
+    var x: Float = 0f
+    var y: Float = 0f
+    var z: Float = 0f
+    var vx: Float = 0f
+    var vy: Float = 0f
+    var vz: Float = 0f
+    var age: Float = 0f
+    var maxAge: Float = 0.45f
+    var size: Float = 0.18f
+}
+
 data class PlayerRenderSnapshot(
     val x: Float = 0f,
     val y: Float = 0f,
@@ -1188,6 +1227,8 @@ data class PlayerRenderSnapshot(
     val isJumping: Boolean = false,
     val isSliding: Boolean = false,
     val slideProgress: Float = 0f,
+    val landingProgress: Float = 0f,
+    val isIdle: Boolean = false,
     val laneIndex: Int = 0,
     val score: Int = 0,
     val coinsCollected: Int = 0,

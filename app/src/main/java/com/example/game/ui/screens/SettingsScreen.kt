@@ -63,6 +63,7 @@ import com.example.game.model.AudioMode
 import com.example.game.model.ControlMode
 import com.example.game.model.GameTheme
 import com.example.game.model.GraphicsQuality
+import com.example.game.model.TimeOfDayMode
 import com.example.game.model.WeatherMode
 import com.example.ui.theme.CrimsonImpact
 import com.example.ui.theme.ForestNight
@@ -75,6 +76,7 @@ fun SettingsScreen(
     liveGyroTilt: Float,
     calibrationBanner: String?,
     onWeatherModeChange: (WeatherMode) -> Unit = {},
+    onTimeOfDayModeChange: (TimeOfDayMode) -> Unit = {},
     onAudioModeChange: (AudioMode) -> Unit = {},
     onMusicEnabledChange: (Boolean) -> Unit,
     onSfxEnabledChange: (Boolean) -> Unit,
@@ -101,6 +103,7 @@ fun SettingsScreen(
     val selectedControl = ControlMode.fromId(profile.controlModeId)
     val selectedQuality = GraphicsQuality.fromId(profile.graphicsQualityId)
     val selectedWeather = WeatherMode.fromId(profile.weatherModeId)
+    val selectedTimeOfDay = TimeOfDayMode.fromId(profile.timeOfDayModeId)
     val selectedAudioMode = AudioMode.fromId(profile.audioModeId)
     val currentTheme = GameTheme.fromId(profile.selectedThemeId)
 
@@ -172,6 +175,37 @@ fun SettingsScreen(
                     }
                     Text(
                         text = selectedWeather.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                SettingsCard(title = stringResource(R.string.settings_section_lighting)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TimeOfDayMode.entries.forEach { lighting ->
+                            FilterChip(
+                                selected = selectedTimeOfDay == lighting,
+                                onClick = { onTimeOfDayModeChange(lighting) },
+                                leadingIcon = {
+                                    Icon(
+                                        timeOfDayIcon(lighting),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text(lighting.displayName, maxLines = 1) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("lighting_chip_${lighting.id}")
+                            )
+                        }
+                    }
+                    Text(
+                        text = selectedTimeOfDay.subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -535,11 +569,11 @@ private fun SettingsCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         color = ForestNight,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.34f))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = title.uppercase(),

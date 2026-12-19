@@ -25,9 +25,36 @@ class TreeGenerator(
         val LANE_XS = floatArrayOf(-LANE_WIDTH, 0f, LANE_WIDTH)
         const val HORIZON_SPAWN_Z = 96f
         const val RECYCLE_Z = -10f
-        // Strictly outside parked vehicles (±6.4m..7.0m) so trees NEVER overlap cars/motorcycles
+        // Strictly outside parked vehicles (outer edge ~8.05m) so trunks AND canopies never overlap cars/motorcycles
+        const val VEHICLE_OUTER_EDGE_X = 8.10f
+        const val CANOPY_CLEARANCE_MARGIN = 0.65f
         const val BORDER_FOREST_MIN_X = 9.4f
-        const val BORDER_FOREST_MAX_X = 24.5f
+        const val BORDER_FOREST_MAX_X = 28.0f
+
+        /**
+         * Conservative local-space horizontal canopy radius matching MeshFactory geometry
+         * before multiplying by tree.widthScale.
+         */
+        fun canopyRadiusLocal(variant: TreeVariant): Float = when (variant) {
+            TreeVariant.PINE_CONIFER -> 2.35f
+            TreeVariant.GNARLED_OAK -> 3.05f
+            TreeVariant.TALL_CYPRESS -> 1.88f
+            TreeVariant.TWIN_TRUNK -> 2.50f
+            TreeVariant.ANCIENT_DEADWOOD -> 1.85f
+        }
+
+        /**
+         * Exact minimum |x| for a border tree trunk so even its widest scaled foliage edge
+         * stays safely outside roadside vehicles and structures.
+         */
+        fun minBorderTrunkX(
+            variant: TreeVariant,
+            widthScale: Float,
+            obstacleOuterX: Float = VEHICLE_OUTER_EDGE_X
+        ): Float {
+            return (obstacleOuterX + CANOPY_CLEARANCE_MARGIN + canopyRadiusLocal(variant) * widthScale)
+                .coerceAtLeast(BORDER_FOREST_MIN_X)
+        }
     }
 
     val pool: List<TreeObstacle> = List(poolCapacity) { TreeObstacle() }
@@ -214,30 +241,34 @@ class TreeGenerator(
 
     private fun spawnBorderTreesAt(z: Float) {
         for (side in intArrayOf(-1, 1)) {
-            val treesOnSide = if (random.nextFloat() < 0.65f) 2 else 1
+            val treesOnSide = if (random.nextFloat() < 0.72f) 2 else 1
             for (i in 0 until treesOnSide) {
                 val slot = acquireFreeSlot() ?: return
-                val distFromEdge = if (i == 0) {
-                    BORDER_FOREST_MIN_X + random.nextFloat() * 5.0f
-                } else {
-                    BORDER_FOREST_MIN_X + 5.0f + random.nextFloat() * (BORDER_FOREST_MAX_X - BORDER_FOREST_MIN_X - 5.0f)
+                val variant = when (random.nextInt(10)) {
+                    0, 1, 2 -> TreeVariant.PINE_CONIFER
+                    3, 4 -> TreeVariant.GNARLED_OAK
+                    5, 6 -> TreeVariant.TALL_CYPRESS
+                    7, 8 -> TreeVariant.TWIN_TRUNK
+                    else -> TreeVariant.ANCIENT_DEADWOOD
                 }
-                val candidateX = side * distFromEdge
+                val widthScale = 0.92f + random.nextFloat() * 0.42f
+                val safeMinX = minBorderTrunkX(variant, widthScale)
+                val distFromEdge = if (i == 0) {
+                    safeMinX + random.nextFloat() * 4.8f
+                } else {
+                    (safeMinX + 5.2f) + random.nextFloat() * (BORDER_FOREST_MAX_X - safeMinX).coerceAtLeast(5.5f)
+                }
                 slot.active = true
                 slot.isDecorativeBorder = true
                 slot.obstacleType = ObstacleType.FULL_TRUNK
-                slot.x = candidateX
-                slot.z = z + (random.nextFloat() - 0.5f) * 4.2f
+                slot.x = side * distFromEdge
+                slot.z = z + (random.nextFloat() - 0.5f) * 4.8f
                 slot.trunkRadius = 0.55f
-                slot.heightScale = 1.05f + random.nextFloat() * 0.72f
-                slot.widthScale = 1.0f + random.nextFloat() * 0.45f
+                slot.heightScale = 0.98f + random.nextFloat() * 0.76f
+                slot.widthScale = widthScale
                 slot.rotationDeg = random.nextFloat() * 360f
                 slot.swayPhase = random.nextFloat() * 6.283f
-                slot.variant = when (random.nextInt(3)) {
-                    0 -> TreeVariant.PINE_CONIFER
-                    1 -> TreeVariant.GNARLED_OAK
-                    else -> TreeVariant.TALL_CYPRESS
-                }
+                slot.variant = variant
                 slot.passed = true
             }
         }

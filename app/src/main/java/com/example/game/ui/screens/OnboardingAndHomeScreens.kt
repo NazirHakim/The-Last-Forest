@@ -1,18 +1,21 @@
 package com.example.game.ui.screens
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +41,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.MusicNote
@@ -49,7 +54,6 @@ import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.MonetizationOn
 import androidx.compose.material.icons.outlined.Park
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -74,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -92,9 +97,11 @@ import com.example.game.model.CharacterCosmetic
 import com.example.game.model.ControlMode
 import com.example.game.model.GameTheme
 import com.example.game.model.RunnerEffect
+import com.example.game.model.TimeOfDayMode
 import com.example.game.model.WeatherMode
 import com.example.game.ui.components.ControlIllustration
 import com.example.game.ui.components.LastForestEmblem
+import com.example.game.ui.components.MetallicGoldCoinIcon
 import com.example.ui.theme.ForestNight
 import com.example.ui.theme.ForestVoid
 
@@ -103,6 +110,12 @@ internal fun weatherIcon(mode: WeatherMode): ImageVector = when (mode) {
     WeatherMode.RAIN -> Icons.Filled.Grain
     WeatherMode.SNOW -> Icons.Filled.AcUnit
     WeatherMode.WIND -> Icons.Filled.Air
+}
+
+internal fun timeOfDayIcon(mode: TimeOfDayMode): ImageVector = when (mode) {
+    TimeOfDayMode.AUTO -> Icons.Filled.BrightnessAuto
+    TimeOfDayMode.DAY -> Icons.Filled.WbSunny
+    TimeOfDayMode.NIGHT -> Icons.Filled.DarkMode
 }
 
 @Composable
@@ -131,36 +144,107 @@ fun LoadingScreen(
         ),
         label = "mist_alpha"
     )
+    val kenBurnsScale by inf.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(7000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "hero_ken_burns"
+    )
+    val motePhase by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(9000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "mote_phase"
+    )
+    val motes = remember {
+        listOf(
+            floatArrayOf(0.14f, 0.25f, 3.2f, 0.22f),
+            floatArrayOf(0.28f, 0.72f, 2.4f, 0.16f),
+            floatArrayOf(0.41f, 0.18f, 2.8f, 0.20f),
+            floatArrayOf(0.57f, 0.65f, 3.5f, 0.18f),
+            floatArrayOf(0.71f, 0.30f, 2.2f, 0.25f),
+            floatArrayOf(0.84f, 0.58f, 3.0f, 0.21f),
+            floatArrayOf(0.91f, 0.22f, 2.0f, 0.19f),
+            floatArrayOf(0.22f, 0.48f, 2.6f, 0.17f),
+            floatArrayOf(0.65f, 0.80f, 2.3f, 0.20f),
+            floatArrayOf(0.78f, 0.42f, 2.9f, 0.15f)
+        )
+    }
     val tip = remember(clamped >= 0.5f) {
         if (clamped < 0.5f) "Swipe Left/Right to weave lanes • Swipe Up to jump low logs"
         else "Swipe Down to slide under hanging branches • Collect golden coins"
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        ForestVoid.copy(alpha = 0.58f),
-                        Color(0xFF0E261B).copy(alpha = 0.46f),
-                        ForestVoid.copy(alpha = 0.72f)
-                    )
-                )
-            )
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 32.dp, vertical = 20.dp),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Photorealistic forest hero artwork with subtle Ken Burns motion
+        Image(
+            painter = painterResource(R.drawable.img_realistic_forest_hero_1797607963186),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .scale(kenBurnsScale)
+        )
+
+        // Cinematic dark-emerald atmospheric gradient scrim for crisp typography
         Box(
             modifier = Modifier
-                .size(280.dp)
-                .alpha(mistAlpha)
+                .fillMaxSize()
                 .background(
-                    Brush.radialGradient(listOf(accent.copy(alpha = 0.55f), Color.Transparent)),
-                    CircleShape
+                    Brush.verticalGradient(
+                        listOf(
+                            ForestVoid.copy(alpha = 0.64f),
+                            Color(0xFF0A1E15).copy(alpha = 0.48f),
+                            ForestVoid.copy(alpha = 0.84f)
+                        )
+                    )
                 )
         )
+
+        // Subtle drifting forest light motes
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            for (i in motes.indices) {
+                val m = motes[i]
+                val driftY = (m[1] - motePhase * (0.28f + (i % 3) * 0.08f) + 1f) % 1f
+                val driftX = m[0] + kotlin.math.sin((motePhase * 6.283f + i * 1.1f).toDouble()).toFloat() * 0.018f
+                val pulseA = (0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin((motePhase * 6.283f + i * 0.9f).toDouble()).toFloat()))
+                val cx = driftX * size.width
+                val cy = driftY * size.height
+                drawCircle(
+                    color = accent.copy(alpha = m[3] * pulseA),
+                    radius = m[2] * 3.2f,
+                    center = Offset(cx, cy)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.55f * m[3] * pulseA),
+                    radius = m[2],
+                    center = Offset(cx, cy)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 32.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(300.dp)
+                    .alpha(mistAlpha)
+                    .background(
+                        Brush.radialGradient(listOf(accent.copy(alpha = 0.52f), Color.Transparent)),
+                        CircleShape
+                    )
+            )
 
         Column(
             modifier = Modifier.widthIn(max = 460.dp),
@@ -234,16 +318,17 @@ fun LoadingScreen(
 
             Surface(
                 shape = RoundedCornerShape(50),
-                color = ForestNight.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                color = ForestNight.copy(alpha = 0.76f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
             ) {
                 Text(
                     text = tip,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.88f),
+                    color = Color.White.copy(alpha = 0.90f),
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 )
             }
+        }
         }
     }
 }
@@ -458,6 +543,7 @@ fun HomeScreen(
     onRecalibrateGyro: () -> Unit = {},
     onGyroSensitivityChange: (Float) -> Unit = {},
     onCycleWeather: () -> Unit = {},
+    onCycleTimeOfDay: () -> Unit = {},
     onToggleAudioMode: () -> Unit = {},
     onPlayClick: () -> Unit,
     onCharactersClick: () -> Unit = {},
@@ -469,6 +555,7 @@ fun HomeScreen(
     val activeCosmetic = CharacterCosmetic.fromId(profile.selectedCosmeticId)
     val activeEffect = RunnerEffect.fromId(profile.selectedEffectId)
     val activeWeather = WeatherMode.fromId(profile.weatherModeId)
+    val activeTimeOfDay = TimeOfDayMode.fromId(profile.timeOfDayModeId)
     val activeAudioMode = AudioMode.fromId(profile.audioModeId)
     val selectedControl = if (ControlMode.fromId(profile.controlModeId) == ControlMode.GYROSCOPE && isGyroAvailable) {
         ControlMode.GYROSCOPE
@@ -476,7 +563,7 @@ fun HomeScreen(
         ControlMode.BUTTONS
     }
     val accent = activeTheme.composeAccent()
-    val coinGold = Color(0xFFFFD54F)
+    val coinGold = Color(0xFFF2C94C)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Subtle gradient scrim lets the live 3D jungle world shine through behind the menu
@@ -501,161 +588,228 @@ fun HomeScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar: Runner badge, Coins, Forest Points, Weather chip, Audio mode chip, Settings
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // Top bar: Runner badge, Coins, Forest Points, Weather, Lighting, Audio mode, Settings
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val showChipLabels = maxWidth >= 680.dp
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = ForestNight.copy(alpha = 0.80f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(if (showChipLabels) 8.dp else 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        if (showChipLabels) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = ForestNight.copy(alpha = 0.80f),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    LastForestEmblem(size = 20.dp, accentColor = accent)
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(
+                                        text = profile.playerName.ifBlank { "Runner" },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ForestNight.copy(alpha = 0.80f),
+                            border = BorderStroke(1.dp, coinGold.copy(alpha = 0.45f)),
+                            modifier = Modifier.testTag("home_coins_pill")
                         ) {
-                            LastForestEmblem(size = 20.dp, accentColor = accent)
-                            Spacer(Modifier.width(7.dp))
-                            Text(
-                                text = profile.playerName.ifBlank { "Runner" },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = if (showChipLabels) 10.dp else 8.dp,
+                                    vertical = 6.dp
+                                ),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                MetallicGoldCoinIcon(size = 18.dp)
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = profile.totalCoins.toString(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = coinGold,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ForestNight.copy(alpha = 0.80f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
+                            modifier = Modifier.testTag("home_points_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = if (showChipLabels) 10.dp else 8.dp,
+                                    vertical = 6.dp
+                                ),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Park,
+                                    contentDescription = "Forest Points",
+                                    tint = accent,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "${profile.forestPoints} pts",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = accent,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = ForestNight.copy(alpha = 0.80f),
-                        border = BorderStroke(1.dp, coinGold.copy(alpha = 0.45f)),
-                        modifier = Modifier.testTag("home_coins_pill")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(if (showChipLabels) 8.dp else 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ForestNight.copy(alpha = 0.80f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onCycleWeather)
+                                .testTag("home_weather_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .widthIn(min = 48.dp)
+                                    .padding(horizontal = if (showChipLabels) 12.dp else 0.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    weatherIcon(activeWeather),
+                                    contentDescription = "Weather ${activeWeather.displayName}",
+                                    tint = accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                if (showChipLabels) {
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = activeWeather.displayName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ForestNight.copy(alpha = 0.80f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (activeTimeOfDay == TimeOfDayMode.NIGHT) Color(0xFF9FB8FF).copy(alpha = 0.45f)
+                                else if (activeTimeOfDay == TimeOfDayMode.DAY) Color(0xFFFFD54F).copy(alpha = 0.42f)
+                                else Color.White.copy(alpha = 0.22f)
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onCycleTimeOfDay)
+                                .testTag("home_lighting_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .widthIn(min = 48.dp)
+                                    .padding(horizontal = if (showChipLabels) 11.dp else 0.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    timeOfDayIcon(activeTimeOfDay),
+                                    contentDescription = "Lighting ${activeTimeOfDay.displayName}",
+                                    tint = when (activeTimeOfDay) {
+                                        TimeOfDayMode.DAY -> Color(0xFFFFD54F)
+                                        TimeOfDayMode.NIGHT -> Color(0xFF9FB8FF)
+                                        TimeOfDayMode.AUTO -> accent
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                if (showChipLabels) {
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = activeTimeOfDay.displayName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ForestNight.copy(alpha = 0.80f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onToggleAudioMode)
+                                .testTag("home_audio_mode_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .widthIn(min = 48.dp)
+                                    .padding(horizontal = if (showChipLabels) 12.dp else 0.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    if (activeAudioMode == AudioMode.RELAX) Icons.Filled.Spa else Icons.Filled.MusicNote,
+                                    contentDescription = "Audio mode ${activeAudioMode.displayName}",
+                                    tint = if (activeAudioMode == AudioMode.RELAX) Color(0xFF9EEAF9) else accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                if (showChipLabels) {
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = activeAudioMode.displayName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onSettingsClick,
+                            modifier = Modifier
+                                .background(ForestNight.copy(alpha = 0.80f), RoundedCornerShape(14.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                                .testTag("settings_button")
                         ) {
                             Icon(
-                                Icons.Outlined.MonetizationOn,
-                                contentDescription = "Coins",
-                                tint = coinGold,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = profile.totalCoins.toString(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = coinGold
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = stringResource(R.string.action_settings),
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = ForestNight.copy(alpha = 0.80f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
-                        modifier = Modifier.testTag("home_points_pill")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Outlined.Park,
-                                contentDescription = "Forest Points",
-                                tint = accent,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = "${profile.forestPoints} pts",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = accent
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = ForestNight.copy(alpha = 0.80f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable(onClick = onCycleWeather)
-                            .testTag("home_weather_chip")
-                    ) {
-                        Row(
-                            modifier = Modifier.height(48.dp).padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                weatherIcon(activeWeather),
-                                contentDescription = "Weather ${activeWeather.displayName}",
-                                tint = accent,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = activeWeather.displayName,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = ForestNight.copy(alpha = 0.80f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable(onClick = onToggleAudioMode)
-                            .testTag("home_audio_mode_chip")
-                    ) {
-                        Row(
-                            modifier = Modifier.height(48.dp).padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                if (activeAudioMode == AudioMode.RELAX) Icons.Filled.Spa else Icons.Filled.MusicNote,
-                                contentDescription = "Audio mode ${activeAudioMode.displayName}",
-                                tint = if (activeAudioMode == AudioMode.RELAX) Color(0xFF9EEAF9) else accent,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = activeAudioMode.displayName,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onSettingsClick,
-                        modifier = Modifier
-                            .background(ForestNight.copy(alpha = 0.80f), RoundedCornerShape(14.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                            .testTag("settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = stringResource(R.string.action_settings),
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
                     }
                 }
             }
@@ -774,11 +928,11 @@ fun HomeScreen(
                         .weight(0.88f)
                         .widthIn(max = 380.dp),
                     shape = RoundedCornerShape(22.dp),
-                    color = ForestNight.copy(alpha = 0.84f),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))
+                    color = ForestNight.copy(alpha = 0.86f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.24f))
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(

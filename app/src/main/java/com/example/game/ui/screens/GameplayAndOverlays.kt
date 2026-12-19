@@ -1,7 +1,10 @@
 package com.example.game.ui.screens
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -13,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +57,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.MonetizationOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -65,12 +69,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -89,6 +95,7 @@ import com.example.game.model.GameTheme
 import com.example.game.model.RunEndSummary
 import com.example.game.model.WeatherMode
 import com.example.game.renderer.ForestGLRenderer
+import com.example.game.ui.components.MetallicGoldCoinIcon
 import com.example.game.ui.components.formatDurationMs
 import com.example.ui.theme.ForestNight
 import com.example.ui.theme.ForestVoid
@@ -128,7 +135,7 @@ fun GameplayScreen(
     val activeWeather = WeatherMode.fromId(profile.weatherModeId)
     val activeAudioMode = AudioMode.fromId(profile.audioModeId)
     val accent = activeTheme.composeAccent()
-    val coinGold = Color(0xFFFFD54F)
+    val coinGold = Color(0xFFF2C94C)
     val effectiveMode = if (ControlMode.fromId(profile.controlModeId) == ControlMode.GYROSCOPE && isGyroAvailable) {
         ControlMode.GYROSCOPE
     } else {
@@ -148,6 +155,7 @@ fun GameplayScreen(
     var dragAccumX by remember { mutableFloatStateOf(0f) }
     var dragAccumY by remember { mutableFloatStateOf(0f) }
     var gestureFired by remember { mutableStateOf(false) }
+    var lastSwipeTimeMs by remember { mutableLongStateOf(0L) }
 
     Box(
         modifier = Modifier
@@ -179,6 +187,9 @@ fun GameplayScreen(
                                 val threshold = 38f
                                 if (abs(dragAccumX) > threshold || abs(dragAccumY) > threshold) {
                                     gestureFired = true
+                                    val nowMs = SystemClock.uptimeMillis()
+                                    if (nowMs - lastSwipeTimeMs < 110L) return@detectDragGestures
+                                    lastSwipeTimeMs = nowMs
                                     if (abs(dragAccumX) >= abs(dragAccumY)) {
                                         if (dragAccumX < 0f) onSwipeLeft() else onSwipeRight()
                                     } else {
@@ -279,17 +290,13 @@ fun GameplayScreen(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Outlined.MonetizationOn,
-                                contentDescription = "Coins",
-                                tint = coinGold,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
+                            MetallicGoldCoinIcon(size = 18.dp)
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 text = liveCoins.toString(),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = coinGold,
+                                fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.testTag("hud_coins")
                             )
                         }
@@ -606,6 +613,11 @@ private fun HoldControlButton(
     modifier: Modifier = Modifier
 ) {
     var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = tween(durationMillis = 80),
+        label = "hold_btn_scale"
+    )
 
     DisposableEffect(Unit) {
         onDispose { onHoldChanged(false) }
@@ -614,6 +626,7 @@ private fun HoldControlButton(
     Box(
         modifier = modifier
             .size(68.dp)
+            .scale(scale)
             .background(
                 color = if (pressed) accent.copy(alpha = 0.36f) else ForestVoid.copy(alpha = 0.56f),
                 shape = CircleShape
@@ -659,12 +672,23 @@ private fun ActionCircleButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.93f else 1f,
+        animationSpec = tween(durationMillis = 80),
+        label = "action_btn_scale"
+    )
+
     Surface(
         onClick = onClick,
-        modifier = modifier.size(60.dp),
+        interactionSource = interactionSource,
+        modifier = modifier
+            .size(60.dp)
+            .scale(scale),
         shape = CircleShape,
-        color = ForestVoid.copy(alpha = 0.60f),
-        border = BorderStroke(1.8.dp, accent.copy(alpha = 0.62f))
+        color = if (isPressed) accent.copy(alpha = 0.30f) else ForestVoid.copy(alpha = 0.60f),
+        border = BorderStroke(1.8.dp, if (isPressed) accent else accent.copy(alpha = 0.62f))
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),

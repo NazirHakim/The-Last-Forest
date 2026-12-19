@@ -20,7 +20,9 @@ data class RunnerPoseAngles(
     val rightHipDeg: Float,
     val rightKneeDeg: Float,
     val packBobY: Float,
-    val packSwayDeg: Float
+    val packSwayDeg: Float,
+    val torsoBankDeg: Float = 0f,
+    val torsoYawDeg: Float = 0f
 )
 
 /**
@@ -59,8 +61,16 @@ object YoungRunnerKinematics {
         deathProgress: Float,
         isJumping: Boolean,
         isSliding: Boolean,
-        slideProgress: Float
+        slideProgress: Float,
+        forwardSpeed: Float = 14f,
+        lateralVelocity: Float = 0f,
+        landingProgress: Float = 0f,
+        isIdle: Boolean = false
     ): RunnerPoseAngles {
+        val turnNorm = (lateralVelocity / 12.8f).coerceIn(-1f, 1f)
+        val torsoBank = turnNorm * 11.5f
+        val torsoYaw = turnNorm * 9.0f
+
         if (isDying) {
             val p = deathProgress.coerceIn(0f, 1f)
             return RunnerPoseAngles(
@@ -76,7 +86,9 @@ object YoungRunnerKinematics {
                 rightHipDeg = -18f,
                 rightKneeDeg = 24f,
                 packBobY = 0f,
-                packSwayDeg = p * 2f
+                packSwayDeg = p * 0.8f,
+                torsoBankDeg = torsoBank * (1f - p),
+                torsoYawDeg = 0f
             )
         }
 
@@ -96,7 +108,9 @@ object YoungRunnerKinematics {
                 rightHipDeg = -22f,
                 rightKneeDeg = 82f,
                 packBobY = 0f,
-                packSwayDeg = 0f
+                packSwayDeg = 0f,
+                torsoBankDeg = torsoBank * 0.6f,
+                torsoYawDeg = torsoYaw * 0.4f
             )
         }
 
@@ -115,32 +129,66 @@ object YoungRunnerKinematics {
                 rightHipDeg = 18f,
                 rightKneeDeg = 48f,
                 packBobY = 0.004f,
-                packSwayDeg = 0f
+                packSwayDeg = 0f,
+                torsoBankDeg = torsoBank * 0.85f,
+                torsoYawDeg = torsoYaw * 0.7f
             )
         }
 
+        // Smooth landing knee-bend absorption pulse right after touchdown
+        val landCurve = if (landingProgress > 0f && landingProgress < 1f) {
+            sin(landingProgress * PI.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+
+        // Idle gentle breathing cadence when on Home/Onboarding preview before starting run
+        if (isIdle && abs(lateralVelocity) < 0.1f) {
+            val breath = sin(runCycle * 0.65f)
+            return RunnerPoseAngles(
+                hipY = BASE_HIP_Y + abs(breath) * 0.012f,
+                torsoLeanDeg = 9.5f + breath * 1.4f,
+                torsoTwistDeg = sin(runCycle * 0.45f) * 2.4f,
+                leftShoulderDeg = -10f + sin(runCycle * 0.65f) * 7f,
+                leftElbowDeg = -72f - breath * 4f,
+                rightShoulderDeg = -10f - sin(runCycle * 0.65f) * 7f,
+                rightElbowDeg = -72f + breath * 4f,
+                leftHipDeg = -6f,
+                leftKneeDeg = 16f,
+                rightHipDeg = 6f,
+                rightKneeDeg = 16f,
+                packBobY = breath * 0.002f,
+                packSwayDeg = 0f,
+                torsoBankDeg = 0f,
+                torsoYawDeg = 0f
+            )
+        }
+
+        // Sprint ratio smoothly increases forward lean, stride length, and arm pump from Speed 1..6
+        val sprint = ((forwardSpeed - 12.8f) / 15.7f).coerceIn(0f, 1f)
+        val strideAmp = 37f + sprint * 11f
+        val armAmp = 31f + sprint * 13f
+
         val stride = sin(runCycle)
         val oppStride = -stride
-        val bounce = abs(cos(runCycle)) * 0.044f
+        val bounce = abs(cos(runCycle)) * (0.044f + sprint * 0.012f) - landCurve * 0.11f
 
-        val rightHip = -stride * 38f
-        val leftHip = -oppStride * 38f
+        val rightHip = -stride * strideAmp - landCurve * 16f
+        val leftHip = -oppStride * strideAmp - landCurve * 16f
 
         val rightBackDrive = max(0f, -cos(runCycle - 0.55f))
         val leftBackDrive = max(0f, -cos(runCycle + PI.toFloat() - 0.55f))
-        val rightKnee = 12f + rightBackDrive * 68f
-        val leftKnee = 12f + leftBackDrive * 68f
+        val rightKnee = (12f + rightBackDrive * (66f + sprint * 12f) + landCurve * 34f).coerceAtMost(105f)
+        val leftKnee = (12f + leftBackDrive * (66f + sprint * 12f) + landCurve * 34f).coerceAtMost(105f)
 
-        val rightShoulder = stride * 32f - 6f
-        val leftShoulder = oppStride * 32f - 6f
+        val rightShoulder = stride * armAmp - (6f + sprint * 5f)
+        val leftShoulder = oppStride * armAmp - (6f + sprint * 5f)
 
-        val rightElbow = -84f - max(0f, -stride) * 18f
-        val leftElbow = -84f - max(0f, -oppStride) * 18f
+        val rightElbow = -84f - max(0f, -stride) * (18f + sprint * 10f)
+        val leftElbow = -84f - max(0f, -oppStride) * (18f + sprint * 10f)
 
         return RunnerPoseAngles(
-            hipY = BASE_HIP_Y + bounce,
-            torsoLeanDeg = 15f + abs(stride) * 2.2f,
-            torsoTwistDeg = stride * 5.2f,
+            hipY = (BASE_HIP_Y + bounce).coerceAtLeast(0.46f),
+            torsoLeanDeg = 14.5f + sprint * 9.5f + abs(stride) * 2.2f + landCurve * 9f,
+            torsoTwistDeg = stride * (5.2f + sprint * 2.8f) + torsoYaw,
             leftShoulderDeg = leftShoulder,
             leftElbowDeg = leftElbow,
             rightShoulderDeg = rightShoulder,
@@ -150,8 +198,10 @@ object YoungRunnerKinematics {
             rightHipDeg = rightHip,
             rightKneeDeg = rightKnee,
             // Tightly torso-locked backpack (tiny realistic vertical cushion, ZERO clipping!)
-            packBobY = sin(runCycle * 2f - 0.45f) * 0.005f,
-            packSwayDeg = cos(runCycle) * 0.8f
+            packBobY = sin(runCycle * 2f - 0.45f) * 0.0045f,
+            packSwayDeg = cos(runCycle) * 0.72f,
+            torsoBankDeg = torsoBank,
+            torsoYawDeg = torsoYaw
         )
     }
 }
@@ -183,16 +233,23 @@ data class YoungRunnerMeshes(
 }
 
 /**
- * Procedural smooth-lofted meshes for an original small hooded traveller (~1.40m compact youthful
- * proportions: oversized draped hood, slouchy hoodie folds & cuffs, compact rounded canvas pack,
- * dark trousers, grounded running sneakers).
+ * Procedural smooth-lofted meshes for a human-proportioned adventure runner (~1.52m youthful athletic
+ * build running away from the chase camera toward +Z). ZERO primitive box meshes anywhere.
  *
- * Color channel convention for uMode == 5 in ShaderProgram:
- *   r > 0.55 => uPrimaryColor (hoodie jacket / trousers / pack body)
- *   r <= 0.55 => uSecondaryColor (hood lining / trim / backpack leather straps / hands / shoe midsole)
- *   b > 0.85 => uRimColor (subtle brass buckle / crest)
+ * Multi-material channel convention for uMode == 5 in ShaderProgram:
+ *   b > 0.85          => metallic brass buckles / reflective sneaker tab / shoulder crest
+ *   r in 0.72..1.00   => uPrimaryColor (jacket/hoodie, trousers, pack main canvas)
+ *   r in 0.42..0.72   => uSecondaryColor (draped trim, leather straps, cuffs, sneaker midsole/outsole)
+ *   r in 0.20..0.42   => natural warm skin (neck, head, ears, wrist, palm, thumb, fingers)
+ *   r <= 0.20         => sculpted layered dark hair with soft specular highlight
  */
 object YoungRunnerMeshFactory {
+
+    private const val MAT_HAIR = 0.10f
+    private const val MAT_SKIN = 0.30f
+    private const val MAT_TRIM = 0.56f
+    private const val MAT_FABRIC = 1.00f
+    private const val METAL_ON = 0.94f
 
     private data class Ring(
         val cx: Float,
@@ -202,13 +259,13 @@ object YoungRunnerMeshFactory {
         val rz: Float,
         val v: Float,
         val shade: Float = 1f,
-        val r: Float = 1f,
+        val r: Float = MAT_FABRIC,
         val b: Float = 0f,
         val crease: Float = 0f
     )
 
     private class Builder {
-        private val data = ArrayList<Float>(3584)
+        private val data = ArrayList<Float>(6144)
 
         private fun vert(
             x: Float, y: Float, z: Float,
@@ -237,15 +294,15 @@ object YoungRunnerMeshFactory {
                 for (si in 0..segs) {
                     val th = (si.toFloat() / segs) * (PI.toFloat() * 2f)
                     val fold = if (rg.crease > 0f) {
-                        1f + rg.crease * sin(th * 6f + ri * 0.85f) + rg.crease * 0.48f * cos(th * 4f - ri * 0.6f)
+                        1f + rg.crease * sin(th * 6f + ri * 0.85f) + rg.crease * 0.45f * cos(th * 4f - ri * 0.6f)
                     } else 1f
                     pos[ri][si][0] = rg.cx + cos(th) * rg.rx * fold
                     pos[ri][si][1] = rg.cy
                     pos[ri][si][2] = rg.cz + sin(th) * rg.rz * fold
 
-                    var nx = cos(th) / max(rg.rx, 0.01f)
-                    var nz = sin(th) / max(rg.rz, 0.01f)
-                    var ny = slope * 0.68f
+                    val nx = cos(th) / max(rg.rx, 0.008f)
+                    val nz = sin(th) / max(rg.rz, 0.008f)
+                    val ny = slope * 0.68f
                     val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
                     nrm[ri][si][0] = nx / len
                     nrm[ri][si][1] = ny / len
@@ -283,6 +340,128 @@ object YoungRunnerMeshFactory {
             }
         }
 
+        /**
+         * Smoothly lofts an oriented tube along an arbitrary 3D polyline spine — ideal for
+         * individual fingers, curved hair locks, backpack straps, drawstrings, and running shoes!
+         */
+        fun tubeAlong(
+            points: Array<FloatArray>,
+            radiiX: FloatArray,
+            radiiY: FloatArray,
+            segs: Int,
+            rMat: Float,
+            shades: FloatArray,
+            bVal: Float = 0f
+        ) {
+            val n = points.size
+            if (n < 2) return
+            val ringsPos = Array(n) { Array(segs + 1) { FloatArray(3) } }
+            val ringsNrm = Array(n) { Array(segs + 1) { FloatArray(3) } }
+
+            for (i in 0 until n) {
+                val pPrev = points[(i - 1).coerceAtLeast(0)]
+                val pNext = points[(i + 1).coerceAtMost(n - 1)]
+                var tx = pNext[0] - pPrev[0]
+                var ty = pNext[1] - pPrev[1]
+                var tz = pNext[2] - pPrev[2]
+                val tLen = sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(1e-5f)
+                tx /= tLen; ty /= tLen; tz /= tLen
+
+                // Build stable orthonormal frame (side, up)
+                val refX = if (abs(ty) > 0.90f) 1f else 0f
+                val refY = if (abs(ty) > 0.90f) 0f else 1f
+                var sx = ty * 0f - tz * refY
+                var sy = tz * refX - tx * 0f
+                var sz = tx * refY - ty * refX
+                val sLen = sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(1e-5f)
+                sx /= sLen; sy /= sLen; sz /= sLen
+
+                val ux = ty * sz - tz * sy
+                val uy = tz * sx - tx * sz
+                val uz = tx * sy - ty * sx
+
+                val p = points[i]
+                val rx = radiiX[i]
+                val ry = radiiY[i]
+                for (si in 0..segs) {
+                    val th = (si.toFloat() / segs) * (PI.toFloat() * 2f)
+                    val ca = cos(th); val sa = sin(th)
+                    val dx = sx * ca * rx + ux * sa * ry
+                    val dy = sy * ca * rx + uy * sa * ry
+                    val dz = sz * ca * rx + uz * sa * ry
+                    ringsPos[i][si][0] = p[0] + dx
+                    ringsPos[i][si][1] = p[1] + dy
+                    ringsPos[i][si][2] = p[2] + dz
+
+                    val nl = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-5f)
+                    ringsNrm[i][si][0] = dx / nl
+                    ringsNrm[i][si][1] = dy / nl
+                    ringsNrm[i][si][2] = dz / nl
+                }
+            }
+
+            for (i in 0 until n - 1) {
+                val v0 = i.toFloat() / (n - 1)
+                val v1 = (i + 1).toFloat() / (n - 1)
+                val sh0 = shades[i]
+                val sh1 = shades[i + 1]
+                for (si in 0 until segs) {
+                    val u0 = si.toFloat() / segs
+                    val u1 = (si + 1).toFloat() / segs
+                    vert(ringsPos[i][si][0], ringsPos[i][si][1], ringsPos[i][si][2], ringsNrm[i][si][0], ringsNrm[i][si][1], ringsNrm[i][si][2], rMat, sh0, bVal, u0, v0)
+                    vert(ringsPos[i + 1][si][0], ringsPos[i + 1][si][1], ringsPos[i + 1][si][2], ringsNrm[i + 1][si][0], ringsNrm[i + 1][si][1], ringsNrm[i + 1][si][2], rMat, sh1, bVal, u0, v1)
+                    vert(ringsPos[i + 1][si + 1][0], ringsPos[i + 1][si + 1][1], ringsPos[i + 1][si + 1][2], ringsNrm[i + 1][si + 1][0], ringsNrm[i + 1][si + 1][1], ringsNrm[i + 1][si + 1][2], rMat, sh1, bVal, u1, v1)
+
+                    vert(ringsPos[i][si][0], ringsPos[i][si][1], ringsPos[i][si][2], ringsNrm[i][si][0], ringsNrm[i][si][1], ringsNrm[i][si][2], rMat, sh0, bVal, u0, v0)
+                    vert(ringsPos[i + 1][si + 1][0], ringsPos[i + 1][si + 1][1], ringsPos[i + 1][si + 1][2], ringsNrm[i + 1][si + 1][0], ringsNrm[i + 1][si + 1][1], ringsNrm[i + 1][si + 1][2], rMat, sh1, bVal, u1, v1)
+                    vert(ringsPos[i][si + 1][0], ringsPos[i][si + 1][1], ringsPos[i][si + 1][2], ringsNrm[i][si + 1][0], ringsNrm[i][si + 1][1], ringsNrm[i][si + 1][2], rMat, sh0, bVal, u1, v0)
+                }
+            }
+
+            // Smooth tip cap on end & base
+            val pEnd = points.last()
+            val shEnd = shades.last()
+            val eIdx = n - 1
+            for (si in 0 until segs) {
+                vert(pEnd[0], pEnd[1], pEnd[2], ringsNrm[eIdx][si][0], ringsNrm[eIdx][si][1], ringsNrm[eIdx][si][2], rMat, shEnd, bVal, 0.5f, 1f)
+                vert(ringsPos[eIdx][si][0], ringsPos[eIdx][si][1], ringsPos[eIdx][si][2], ringsNrm[eIdx][si][0], ringsNrm[eIdx][si][1], ringsNrm[eIdx][si][2], rMat, shEnd, bVal, 0f, 1f)
+                vert(ringsPos[eIdx][si + 1][0], ringsPos[eIdx][si + 1][1], ringsPos[eIdx][si + 1][2], ringsNrm[eIdx][si + 1][0], ringsNrm[eIdx][si + 1][1], ringsNrm[eIdx][si + 1][2], rMat, shEnd, bVal, 1f, 1f)
+            }
+            val pStart = points.first()
+            val shStart = shades.first()
+            for (si in 0 until segs) {
+                vert(pStart[0], pStart[1], pStart[2], ringsNrm[0][si][0], ringsNrm[0][si][1], ringsNrm[0][si][2], rMat, shStart, bVal, 0.5f, 0f)
+                vert(ringsPos[0][si + 1][0], ringsPos[0][si + 1][1], ringsPos[0][si + 1][2], ringsNrm[0][si + 1][0], ringsNrm[0][si + 1][1], ringsNrm[0][si + 1][2], rMat, shStart, bVal, 1f, 0f)
+                vert(ringsPos[0][si][0], ringsPos[0][si][1], ringsPos[0][si][2], ringsNrm[0][si][0], ringsNrm[0][si][1], ringsNrm[0][si][2], rMat, shStart, bVal, 0f, 0f)
+            }
+        }
+
+        fun ellipsoid(
+            cx: Float, cy: Float, cz: Float,
+            rx: Float, ry: Float, rz: Float,
+            rMat: Float, shadeBase: Float,
+            bVal: Float = 0f,
+            latSteps: Int = 6,
+            segs: Int = 10
+        ) {
+            val rings = ArrayList<Ring>(latSteps + 1)
+            for (i in 0..latSteps) {
+                val phi = -PI.toFloat() * 0.5f + (i.toFloat() / latSteps) * PI.toFloat()
+                val cr = cos(phi).coerceAtLeast(0.06f)
+                rings.add(
+                    Ring(
+                        cx, cy + sin(phi) * ry, cz,
+                        rx * cr, rz * cr,
+                        i.toFloat() / latSteps,
+                        shade = (shadeBase + 0.10f * sin(phi)).coerceIn(0.4f, 1.08f),
+                        r = rMat,
+                        b = bVal
+                    )
+                )
+            }
+            loft(rings, segs = segs, closeBottom = false, closeTop = false)
+        }
+
         private fun tri(
             p1: FloatArray, n1: FloatArray, r1: Ring, u1: Float, v1: Float,
             p2: FloatArray, n2: FloatArray, r2: Ring, u2: Float, v2: Float,
@@ -293,244 +472,467 @@ object YoungRunnerMeshFactory {
             vert(p3[0], p3[1], p3[2], n3[0], n3[1], n3[2], r3.r, r3.shade, r3.b, u3, v3)
         }
 
-        fun box(
-            cx: Float, cy: Float, cz: Float,
-            hx: Float, hy: Float, hz: Float,
-            cr: Float, cg: Float, cb: Float
-        ) {
-            val x0 = cx - hx; val x1 = cx + hx
-            val y0 = cy - hy; val y1 = cy + hy
-            val z0 = cz - hz; val z1 = cz + hz
-            fun face(
-                ax: Float, ay: Float, az: Float,
-                bx: Float, by: Float, bz: Float,
-                cxp: Float, cyp: Float, czp: Float,
-                dx: Float, dy: Float, dz: Float,
-                nx: Float, ny: Float, nz: Float
-            ) {
-                vert(ax, ay, az, nx, ny, nz, cr, cg, cb, 0f, 0f)
-                vert(bx, by, bz, nx, ny, nz, cr, cg, cb, 1f, 0f)
-                vert(cxp, cyp, czp, nx, ny, nz, cr, cg, cb, 1f, 1f)
-                vert(ax, ay, az, nx, ny, nz, cr, cg, cb, 0f, 0f)
-                vert(cxp, cyp, czp, nx, ny, nz, cr, cg, cb, 1f, 1f)
-                vert(dx, dy, dz, nx, ny, nz, cr, cg, cb, 0f, 1f)
-            }
-            face(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0f, 0f, 1f)
-            face(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0f, 0f, -1f)
-            face(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, -1f, 0f, 0f)
-            face(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, 1f, 0f, 0f)
-            face(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, 0f, 1f, 0f)
-            face(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, 0f, -1f, 0f)
-        }
-
         fun build(): GpuMesh = GpuMesh(data.toFloatArray())
     }
 
     fun buildAll(): YoungRunnerMeshes = YoungRunnerMeshes(
-        torso = buildHoodieTorso(),
-        hoodHead = buildOversizedHood(),
-        backpack = buildCompactBackpack(),
+        torso = buildTailoredTorso(),
+        hoodHead = buildHeadNeckAndLayeredHair(),
+        backpack = buildErgonomicBackpack(),
         upperArm = buildUpperArm(),
-        forearmHand = buildForearmAndHand(),
+        forearmHand = buildForearmAndSculptedHand(),
         thigh = buildThigh(),
-        shinShoe = buildShinAndRunningShoe(),
+        shinShoe = buildShinAndLoftedShoe(),
         jointSphere = buildOvalJointSphere(),
-        scarf = buildScarf(),
-        crest = buildCrest()
+        scarf = buildFlowingScarf(),
+        crest = buildShoulderCrest()
     )
 
-    private fun buildHoodieTorso(): GpuMesh = Builder().apply {
-        // Slightly boxy/oversized heavy fleece hoodie draping softly over the waist
+    private fun buildTailoredTorso(): GpuMesh = Builder().apply {
+        // Athletic tailored outdoor trail jacket / hoodie with waist taper & broad sculpted shoulders
         loft(
             listOf(
-                Ring(0f, -0.08f, -0.015f, 0.168f, 0.125f, 0.0f, shade = 0.68f, r = 1f, crease = 0.07f),
-                Ring(0f, -0.01f, -0.006f, 0.165f, 0.126f, 0.16f, shade = 0.80f, r = 1f, crease = 0.065f),
-                Ring(0f, 0.10f, 0.008f, 0.158f, 0.124f, 0.36f, shade = 0.94f, r = 1f, crease = 0.055f),
-                Ring(0f, 0.24f, 0.012f, 0.172f, 0.132f, 0.60f, shade = 1.00f, r = 1f, crease = 0.044f),
-                Ring(0f, 0.36f, 0.008f, 0.194f, 0.132f, 0.82f, shade = 1.04f, r = 1f, crease = 0.036f),
-                Ring(0f, 0.44f, 0.000f, 0.166f, 0.114f, 0.94f, shade = 0.92f, r = 1f, crease = 0.028f),
-                Ring(0f, 0.48f, -0.005f, 0.108f, 0.095f, 1.0f, shade = 0.72f, r = 0.35f)
+                Ring(0f, -0.075f, -0.008f, 0.148f, 0.106f, 0.0f, shade = 0.66f, r = MAT_TRIM, crease = 0.025f), // ribbed hem cuff
+                Ring(0f, -0.025f, -0.004f, 0.156f, 0.112f, 0.12f, shade = 0.78f, r = MAT_FABRIC, crease = 0.042f),
+                Ring(0f, 0.095f, 0.006f, 0.146f, 0.110f, 0.34f, shade = 0.90f, r = MAT_FABRIC, crease = 0.045f), // athletic waist taper
+                Ring(0f, 0.235f, 0.012f, 0.168f, 0.122f, 0.60f, shade = 1.00f, r = MAT_FABRIC, crease = 0.036f), // ribcage / mid back
+                Ring(0f, 0.355f, 0.010f, 0.194f, 0.122f, 0.80f, shade = 1.06f, r = MAT_FABRIC, crease = 0.028f), // lats & chest
+                Ring(0f, 0.435f, 0.002f, 0.168f, 0.106f, 0.92f, shade = 0.96f, r = MAT_FABRIC, crease = 0.020f), // trapezius slope
+                Ring(0f, 0.478f, -0.002f, 0.094f, 0.086f, 1.0f, shade = 0.76f, r = MAT_FABRIC)
             ),
-            segs = 20
+            segs = 22
         )
-        // Thick bunching cowl / collar seam at the base of the oversized hood
+        // Raised tailored collar ribbing hugging the base of the neck
         loft(
             listOf(
-                Ring(0f, 0.41f, -0.012f, 0.145f, 0.126f, 0.0f, shade = 0.78f, r = 1f, crease = 0.055f),
-                Ring(0f, 0.47f, -0.026f, 0.148f, 0.138f, 0.5f, shade = 0.86f, r = 1f, crease = 0.060f),
-                Ring(0f, 0.51f, -0.018f, 0.128f, 0.126f, 1.0f, shade = 0.70f, r = 0.35f, crease = 0.045f)
+                Ring(0f, 0.435f, 0.000f, 0.106f, 0.094f, 0.0f, shade = 0.82f, r = MAT_FABRIC, crease = 0.030f),
+                Ring(0f, 0.485f, -0.002f, 0.092f, 0.084f, 0.7f, shade = 0.88f, r = MAT_TRIM, crease = 0.020f),
+                Ring(0f, 0.506f, -0.002f, 0.072f, 0.068f, 1.0f, shade = 0.68f, r = MAT_SKIN)
             ),
             segs = 18,
             closeTop = false
         )
+        // Draped folded-back trail hood resting naturally across upper shoulders (leaves hair & neck visible!)
+        tubeAlong(
+            points = arrayOf(
+                floatArrayOf(-0.108f, 0.445f, 0.038f),
+                floatArrayOf(-0.118f, 0.452f, -0.045f),
+                floatArrayOf(-0.078f, 0.432f, -0.108f),
+                floatArrayOf(0.0f, 0.414f, -0.128f),
+                floatArrayOf(0.078f, 0.432f, -0.108f),
+                floatArrayOf(0.118f, 0.452f, -0.045f),
+                floatArrayOf(0.108f, 0.445f, 0.038f)
+            ),
+            radiiX = floatArrayOf(0.028f, 0.048f, 0.062f, 0.068f, 0.062f, 0.048f, 0.028f),
+            radiiY = floatArrayOf(0.022f, 0.036f, 0.044f, 0.048f, 0.044f, 0.036f, 0.022f),
+            segs = 12,
+            rMat = MAT_FABRIC,
+            shades = floatArrayOf(0.76f, 0.88f, 0.96f, 1.02f, 0.96f, 0.88f, 0.76f)
+        )
+        // Subtle stitched yoke / reflective trim piping across upper shoulder blades
+        tubeAlong(
+            points = arrayOf(
+                floatArrayOf(-0.165f, 0.375f, -0.055f),
+                floatArrayOf(-0.088f, 0.392f, -0.102f),
+                floatArrayOf(0.0f, 0.398f, -0.114f),
+                floatArrayOf(0.088f, 0.392f, -0.102f),
+                floatArrayOf(0.165f, 0.375f, -0.055f)
+            ),
+            radiiX = floatArrayOf(0.008f, 0.009f, 0.009f, 0.009f, 0.008f),
+            radiiY = floatArrayOf(0.006f, 0.007f, 0.007f, 0.007f, 0.006f),
+            segs = 6,
+            rMat = MAT_TRIM,
+            shades = floatArrayOf(0.9f, 0.98f, 1.0f, 0.98f, 0.9f),
+            bVal = METAL_ON
+        )
     }.build()
 
-    private fun buildOversizedHood(): GpuMesh = Builder().apply {
-        // Distinct oversized atmospheric draped hood (back faces camera) with gentle rear peak fold
+    private fun buildHeadNeckAndLayeredHair(): GpuMesh = Builder().apply {
+        // 1. Anatomical neck rising cleanly out of jacket collar
         loft(
             listOf(
-                Ring(0f, -0.03f, -0.028f, 0.128f, 0.144f, 0.0f, shade = 0.64f, r = 1f, crease = 0.062f),
-                Ring(0f, 0.03f, -0.035f, 0.148f, 0.162f, 0.22f, shade = 0.82f, r = 1f, crease = 0.055f),
-                Ring(0f, 0.11f, -0.025f, 0.156f, 0.172f, 0.50f, shade = 0.96f, r = 1f, crease = 0.045f),
-                Ring(0f, 0.19f, -0.004f, 0.146f, 0.166f, 0.76f, shade = 1.04f, r = 1f, crease = 0.038f),
-                Ring(0f, 0.25f, 0.018f, 0.112f, 0.132f, 0.90f, shade = 1.02f, r = 1f, crease = 0.028f),
-                Ring(0f, 0.285f, 0.042f, 0.058f, 0.068f, 0.97f, shade = 0.92f, r = 1f, crease = 0.02f),
-                Ring(0f, 0.295f, 0.055f, 0.024f, 0.028f, 1.0f, shade = 0.84f, r = 1f)
+                Ring(0f, -0.025f, 0.000f, 0.060f, 0.058f, 0.0f, shade = 0.74f, r = MAT_SKIN),
+                Ring(0f, 0.042f, 0.004f, 0.053f, 0.052f, 0.5f, shade = 0.86f, r = MAT_SKIN),
+                Ring(0f, 0.098f, 0.010f, 0.056f, 0.056f, 1.0f, shade = 0.82f, r = MAT_SKIN)
+            ),
+            segs = 14
+        )
+        // 2. Sculpted human cranium, jawline & facial contour (natural human proportions)
+        loft(
+            listOf(
+                Ring(0f, 0.075f, 0.040f, 0.052f, 0.062f, 0.0f, shade = 0.72f, r = MAT_SKIN), // chin / jaw base
+                Ring(0f, 0.118f, 0.022f, 0.076f, 0.088f, 0.22f, shade = 0.86f, r = MAT_SKIN), // jawline
+                Ring(0f, 0.172f, 0.012f, 0.092f, 0.104f, 0.48f, shade = 0.94f, r = MAT_SKIN), // cheek / ear line
+                Ring(0f, 0.228f, 0.006f, 0.094f, 0.106f, 0.74f, shade = 0.96f, r = MAT_SKIN), // temples
+                Ring(0f, 0.274f, 0.000f, 0.078f, 0.088f, 0.92f, shade = 0.90f, r = MAT_HAIR),
+                Ring(0f, 0.296f, -0.004f, 0.038f, 0.044f, 1.0f, shade = 0.82f, r = MAT_HAIR)
             ),
             segs = 20
         )
-        // Soft drooping back hood tip/seam silhouette
+        // 3. Sculpted left & right ears peeking naturally beneath hair locks
+        for (side in floatArrayOf(-1f, 1f)) {
+            ellipsoid(
+                cx = side * 0.094f, cy = 0.174f, cz = 0.002f,
+                rx = 0.018f, ry = 0.030f, rz = 0.020f,
+                rMat = MAT_SKIN, shadeBase = 0.90f, latSteps = 5, segs = 8
+            )
+        }
+        // 4. Layered sculpted dark hair crown volume wrapping back & sides naturally above the nape
         loft(
             listOf(
-                Ring(0f, 0.12f, -0.155f, 0.058f, 0.032f, 0.0f, shade = 0.74f, r = 1f),
-                Ring(0f, 0.18f, -0.132f, 0.072f, 0.036f, 0.6f, shade = 0.86f, r = 1f),
-                Ring(0f, 0.23f, -0.095f, 0.042f, 0.024f, 1.0f, shade = 0.80f, r = 1f)
+                Ring(0f, 0.112f, -0.038f, 0.080f, 0.072f, 0.0f, shade = 0.68f, r = MAT_HAIR, crease = 0.055f),
+                Ring(0f, 0.155f, -0.022f, 0.098f, 0.098f, 0.24f, shade = 0.84f, r = MAT_HAIR, crease = 0.060f),
+                Ring(0f, 0.212f, -0.008f, 0.106f, 0.112f, 0.56f, shade = 0.96f, r = MAT_HAIR, crease = 0.052f),
+                Ring(0f, 0.268f, -0.004f, 0.096f, 0.104f, 0.82f, shade = 1.04f, r = MAT_HAIR, crease = 0.048f),
+                Ring(0f, 0.304f, 0.004f, 0.064f, 0.072f, 0.95f, shade = 1.00f, r = MAT_HAIR, crease = 0.035f),
+                Ring(0f, 0.314f, 0.008f, 0.024f, 0.028f, 1.0f, shade = 0.90f, r = MAT_HAIR)
             ),
-            segs = 12
+            segs = 20
         )
-        // Deep recessed dark hood interior facing forward (+Z, hidden from rear camera)
-        loft(
-            listOf(
-                Ring(0f, 0.02f, 0.072f, 0.094f, 0.082f, 0.0f, shade = 0.25f, r = 0.3f),
-                Ring(0f, 0.17f, 0.074f, 0.096f, 0.084f, 1.0f, shade = 0.28f, r = 0.3f)
-            ),
-            segs = 12,
-            closeBottom = false,
-            closeTop = false
-        )
+        // 5. Individual sculpted swept hair locks across the back crown & nape for organic silhouette
+        val lockAngles = floatArrayOf(-1.05f, -0.70f, -0.35f, 0.0f, 0.35f, 0.70f, 1.05f)
+        for ((idx, ang) in lockAngles.withIndex()) {
+            val sx = sin(ang)
+            val cz = -cos(ang)
+            val drop = if (idx % 2 == 0) 0.088f else 0.102f
+            val flare = if (idx % 2 == 0) 0.014f else 0.008f
+            tubeAlong(
+                points = arrayOf(
+                    floatArrayOf(sx * 0.042f, 0.285f, cz * 0.056f),
+                    floatArrayOf(sx * 0.086f, 0.215f, cz * 0.106f),
+                    floatArrayOf(sx * 0.092f, 0.148f, cz * (0.102f + flare)),
+                    floatArrayOf(sx * 0.072f, drop, cz * (0.082f + flare * 0.6f))
+                ),
+                radiiX = floatArrayOf(0.024f, 0.032f, 0.024f, 0.009f),
+                radiiY = floatArrayOf(0.018f, 0.022f, 0.016f, 0.007f),
+                segs = 7,
+                rMat = MAT_HAIR,
+                shades = floatArrayOf(1.04f, 0.96f, 0.84f, 0.70f)
+            )
+        }
+        // Subtle swept upper crest locks for natural volume when running in the wind
+        for (side in floatArrayOf(-0.045f, 0.0f, 0.048f)) {
+            tubeAlong(
+                points = arrayOf(
+                    floatArrayOf(side, 0.282f, 0.068f),
+                    floatArrayOf(side * 1.15f, 0.312f, 0.002f),
+                    floatArrayOf(side * 0.9f, 0.296f, -0.076f),
+                    floatArrayOf(side * 0.65f, 0.252f, -0.118f)
+                ),
+                radiiX = floatArrayOf(0.022f, 0.032f, 0.028f, 0.012f),
+                radiiY = floatArrayOf(0.016f, 0.022f, 0.018f, 0.008f),
+                segs = 7,
+                rMat = MAT_HAIR,
+                shades = floatArrayOf(0.94f, 1.06f, 0.98f, 0.82f)
+            )
+        }
     }.build()
 
-    private fun buildCompactBackpack(): GpuMesh = Builder().apply {
-        // Compact rounded weathered canvas daypack sitting snugly between shoulder blades
+    private fun buildErgonomicBackpack(): GpuMesh = Builder().apply {
+        // Ergonomic curved hiking daypack anchored snugly to the upper back
         loft(
             listOf(
-                Ring(0f, -0.14f, -0.038f, 0.112f, 0.064f, 0.0f, shade = 0.72f, r = 1f, crease = 0.035f),
-                Ring(0f, -0.06f, -0.056f, 0.126f, 0.078f, 0.28f, shade = 0.88f, r = 1f, crease = 0.028f),
-                Ring(0f, 0.05f, -0.058f, 0.122f, 0.076f, 0.65f, shade = 0.98f, r = 1f, crease = 0.024f),
-                Ring(0f, 0.14f, -0.042f, 0.102f, 0.062f, 0.88f, shade = 1.02f, r = 1f),
-                Ring(0f, 0.175f, -0.020f, 0.066f, 0.040f, 1.0f, shade = 0.88f, r = 0.4f)
+                Ring(0f, -0.135f, -0.032f, 0.104f, 0.056f, 0.0f, shade = 0.70f, r = MAT_FABRIC, crease = 0.028f),
+                Ring(0f, -0.055f, -0.050f, 0.118f, 0.068f, 0.28f, shade = 0.88f, r = MAT_FABRIC, crease = 0.024f),
+                Ring(0f, 0.048f, -0.052f, 0.116f, 0.066f, 0.62f, shade = 0.98f, r = MAT_FABRIC, crease = 0.020f),
+                Ring(0f, 0.125f, -0.040f, 0.098f, 0.056f, 0.86f, shade = 1.02f, r = MAT_FABRIC),
+                Ring(0f, 0.155f, -0.022f, 0.066f, 0.038f, 1.0f, shade = 0.90f, r = MAT_TRIM)
+            ),
+            segs = 18
+        )
+        // Sculpted overlapping top storm flap (leather/accent tone)
+        loft(
+            listOf(
+                Ring(0f, 0.045f, -0.066f, 0.104f, 0.058f, 0.0f, shade = 0.82f, r = MAT_TRIM),
+                Ring(0f, 0.112f, -0.056f, 0.108f, 0.062f, 0.55f, shade = 0.96f, r = MAT_TRIM),
+                Ring(0f, 0.160f, -0.030f, 0.078f, 0.048f, 1.0f, shade = 1.00f, r = MAT_TRIM)
             ),
             segs = 16
         )
-        // Outer rounded canvas pouch
+        // Curved rear stash pocket
         loft(
             listOf(
-                Ring(0f, -0.11f, -0.106f, 0.082f, 0.024f, 0.0f, shade = 0.78f, r = 0.4f),
-                Ring(0f, -0.02f, -0.112f, 0.088f, 0.028f, 0.6f, shade = 0.90f, r = 0.4f),
-                Ring(0f, 0.035f, -0.098f, 0.066f, 0.020f, 1.0f, shade = 0.80f, r = 0.4f)
+                Ring(0f, -0.105f, -0.096f, 0.078f, 0.024f, 0.0f, shade = 0.78f, r = MAT_FABRIC),
+                Ring(0f, -0.025f, -0.104f, 0.084f, 0.028f, 0.55f, shade = 0.92f, r = MAT_FABRIC),
+                Ring(0f, 0.028f, -0.094f, 0.068f, 0.020f, 1.0f, shade = 0.84f, r = MAT_TRIM)
             ),
-            segs = 12
+            segs = 14
         )
-        // Subtle antique brass flap buckle
-        box(0f, 0.078f, -0.118f, 0.018f, 0.014f, 0.008f, 0.4f, 0.86f, 0.92f)
-        // Contoured curved shoulder straps hugging over the deltoid caps into torso sides
+        // Twin curved vertical leather straps & lofted brass buckles (ZERO boxes!)
+        for (side in floatArrayOf(-0.056f, 0.056f)) {
+            tubeAlong(
+                points = arrayOf(
+                    floatArrayOf(side, 0.132f, -0.084f),
+                    floatArrayOf(side, 0.065f, -0.116f),
+                    floatArrayOf(side, -0.045f, -0.122f),
+                    floatArrayOf(side, -0.125f, -0.098f)
+                ),
+                radiiX = floatArrayOf(0.012f, 0.012f, 0.012f, 0.012f),
+                radiiY = floatArrayOf(0.006f, 0.006f, 0.006f, 0.006f),
+                segs = 6,
+                rMat = MAT_TRIM,
+                shades = floatArrayOf(0.84f, 0.92f, 0.86f, 0.76f)
+            )
+            ellipsoid(
+                cx = side, cy = 0.042f, cz = -0.122f,
+                rx = 0.017f, ry = 0.015f, rz = 0.009f,
+                rMat = MAT_TRIM, shadeBase = 0.95f, bVal = METAL_ON, latSteps = 4, segs = 8
+            )
+        }
+        // Left & right side bottle pouches + metallic flask cap on right side
         for (side in floatArrayOf(-1f, 1f)) {
-            val sx = side * 0.110f
             loft(
                 listOf(
-                    Ring(sx * 0.88f, -0.11f, 0.02f, 0.024f, 0.018f, 0.0f, shade = 0.70f, r = 0.35f),
-                    Ring(sx * 1.06f, 0.02f, 0.08f, 0.026f, 0.022f, 0.33f, shade = 0.78f, r = 0.35f),
-                    Ring(sx * 1.08f, 0.155f, 0.06f, 0.027f, 0.024f, 0.66f, shade = 0.84f, r = 0.35f),
-                    Ring(sx * 0.92f, 0.165f, -0.02f, 0.026f, 0.020f, 1.0f, shade = 0.76f, r = 0.35f)
+                    Ring(side * 0.122f, -0.115f, -0.054f, 0.024f, 0.032f, 0.0f, shade = 0.72f, r = MAT_TRIM),
+                    Ring(side * 0.128f, -0.038f, -0.054f, 0.028f, 0.035f, 0.65f, shade = 0.88f, r = MAT_TRIM),
+                    Ring(side * 0.124f, -0.008f, -0.054f, 0.024f, 0.030f, 1.0f, shade = 0.90f, r = MAT_TRIM)
                 ),
                 segs = 10
             )
         }
-        // Small rolled bedroll tied snugly under pack base
-        loft(
-            listOf(
-                Ring(-0.095f, -0.165f, -0.055f, 0.028f, 0.036f, 0.0f, shade = 0.66f, r = 0.35f),
-                Ring(0.0f, -0.165f, -0.060f, 0.036f, 0.040f, 0.5f, shade = 0.78f, r = 0.35f),
-                Ring(0.095f, -0.165f, -0.055f, 0.028f, 0.036f, 1.0f, shade = 0.66f, r = 0.35f)
+        ellipsoid(
+            cx = 0.124f, cy = 0.014f, cz = -0.054f,
+            rx = 0.021f, ry = 0.022f, rz = 0.021f,
+            rMat = MAT_TRIM, shadeBase = 0.92f, bVal = METAL_ON, latSteps = 4, segs = 8
+        )
+        // Anatomical curved padded shoulder straps wrapping seamlessly around deltoids
+        for (side in floatArrayOf(-1f, 1f)) {
+            tubeAlong(
+                points = arrayOf(
+                    floatArrayOf(side * 0.094f, -0.105f, 0.022f),
+                    floatArrayOf(side * 0.118f, 0.018f, 0.082f),
+                    floatArrayOf(side * 0.116f, 0.148f, 0.062f),
+                    floatArrayOf(side * 0.092f, 0.165f, -0.012f),
+                    floatArrayOf(side * 0.080f, 0.135f, -0.048f)
+                ),
+                radiiX = floatArrayOf(0.024f, 0.028f, 0.029f, 0.027f, 0.022f),
+                radiiY = floatArrayOf(0.010f, 0.013f, 0.013f, 0.012f, 0.010f),
+                segs = 8,
+                rMat = MAT_TRIM,
+                shades = floatArrayOf(0.74f, 0.84f, 0.92f, 0.88f, 0.78f)
+            )
+        }
+        // Snug rolled sleeping mat tucked cleanly under pack base with twin tie loops
+        tubeAlong(
+            points = arrayOf(
+                floatArrayOf(-0.104f, -0.158f, -0.052f),
+                floatArrayOf(0.0f, -0.162f, -0.056f),
+                floatArrayOf(0.104f, -0.158f, -0.052f)
             ),
-            segs = 10
+            radiiX = floatArrayOf(0.032f, 0.037f, 0.032f),
+            radiiY = floatArrayOf(0.032f, 0.037f, 0.032f),
+            segs = 12,
+            rMat = MAT_TRIM,
+            shades = floatArrayOf(0.72f, 0.84f, 0.72f)
         )
     }.build()
 
     private fun buildOvalJointSphere(): GpuMesh = Builder().apply {
-        // Smooth unit-diameter anatomical oval joint connecting shoulders, elbows, hips & knees seamlessly
         val latSteps = 8
         val rings = ArrayList<Ring>(latSteps + 1)
         for (i in 0..latSteps) {
             val phi = -PI.toFloat() * 0.5f + (i.toFloat() / latSteps) * PI.toFloat()
             val r = cos(phi).coerceAtLeast(0.08f)
             val y = sin(phi)
-            rings.add(Ring(0f, y, 0f, r, r, i.toFloat() / latSteps, shade = 0.90f + 0.12f * sin(phi), r = 1f))
+            rings.add(Ring(0f, y, 0f, r, r, i.toFloat() / latSteps, shade = 0.90f + 0.12f * sin(phi), r = MAT_FABRIC))
         }
         loft(rings, segs = 14, closeBottom = false, closeTop = false)
     }.build()
 
     private fun buildUpperArm(): GpuMesh = Builder().apply {
-        // Slightly slouchy oversized hoodie sleeve
+        // Tailored athletic jacket sleeve with natural deltoid shoulder volume
         loft(
             listOf(
-                Ring(0f, 0.03f, 0f, 0.064f, 0.064f, 0.0f, shade = 0.92f, r = 1f, crease = 0.03f),
-                Ring(0f, -0.08f, 0f, 0.060f, 0.060f, 0.4f, shade = 0.98f, r = 1f, crease = 0.045f),
-                Ring(0f, -0.20f, 0f, 0.054f, 0.054f, 1.0f, shade = 0.86f, r = 1f, crease = 0.055f)
+                Ring(0f, 0.032f, 0f, 0.062f, 0.064f, 0.0f, shade = 0.92f, r = MAT_FABRIC, crease = 0.024f),
+                Ring(0f, -0.075f, 0f, 0.055f, 0.056f, 0.42f, shade = 0.98f, r = MAT_FABRIC, crease = 0.038f),
+                Ring(0f, -0.195f, 0f, 0.048f, 0.049f, 1.0f, shade = 0.86f, r = MAT_FABRIC, crease = 0.044f)
             ),
             segs = 14
         )
     }.build()
 
-    private fun buildForearmAndHand(): GpuMesh = Builder().apply {
-        // Baggy forearm sleeve tapering into gathered wrist cuff
+    private fun buildForearmAndSculptedHand(): GpuMesh = Builder().apply {
+        // Tapered forearm sleeve ending in ribbed cuff
         loft(
             listOf(
-                Ring(0f, 0.02f, 0f, 0.054f, 0.054f, 0.0f, shade = 0.92f, r = 1f, crease = 0.035f),
-                Ring(0f, -0.10f, 0f, 0.048f, 0.048f, 0.50f, shade = 0.98f, r = 1f, crease = 0.05f),
-                Ring(0f, -0.175f, 0f, 0.046f, 0.046f, 0.80f, shade = 0.88f, r = 1f, crease = 0.06f),
-                Ring(0f, -0.205f, 0f, 0.034f, 0.033f, 0.90f, shade = 0.78f, r = 1f)
+                Ring(0f, 0.022f, 0f, 0.049f, 0.050f, 0.0f, shade = 0.92f, r = MAT_FABRIC, crease = 0.030f),
+                Ring(0f, -0.095f, 0f, 0.043f, 0.044f, 0.48f, shade = 0.98f, r = MAT_FABRIC, crease = 0.042f),
+                Ring(0f, -0.172f, 0f, 0.038f, 0.038f, 0.82f, shade = 0.88f, r = MAT_FABRIC, crease = 0.040f),
+                Ring(0f, -0.198f, 0f, 0.031f, 0.030f, 0.92f, shade = 0.78f, r = MAT_TRIM)
+            ),
+            segs = 14
+        )
+        // Anatomical wrist + arched palm (natural warm skin)
+        loft(
+            listOf(
+                Ring(0f, -0.195f, 0.002f, 0.024f, 0.020f, 0.0f, shade = 0.84f, r = MAT_SKIN),
+                Ring(0f, -0.222f, 0.004f, 0.027f, 0.016f, 0.45f, shade = 0.94f, r = MAT_SKIN),
+                Ring(0f, -0.246f, 0.008f, 0.026f, 0.014f, 1.0f, shade = 0.92f, r = MAT_SKIN)
             ),
             segs = 12
         )
-        // Small natural hand peeking past the hoodie cuff
-        loft(
-            listOf(
-                Ring(0f, -0.20f, 0f, 0.026f, 0.021f, 0.88f, shade = 0.86f, r = 0.35f),
-                Ring(0f, -0.238f, 0.008f, 0.027f, 0.022f, 0.96f, shade = 0.92f, r = 0.35f),
-                Ring(0f, -0.264f, 0.014f, 0.017f, 0.013f, 1.0f, shade = 0.82f, r = 0.35f)
+        // Opposable angled thumb
+        tubeAlong(
+            points = arrayOf(
+                floatArrayOf(0.019f, -0.220f, 0.008f),
+                floatArrayOf(0.031f, -0.236f, 0.018f),
+                floatArrayOf(0.029f, -0.252f, 0.026f)
             ),
-            segs = 10
+            radiiX = floatArrayOf(0.009f, 0.008f, 0.006f),
+            radiiY = floatArrayOf(0.008f, 0.007f, 0.005f),
+            segs = 6,
+            rMat = MAT_SKIN,
+            shades = floatArrayOf(0.86f, 0.94f, 0.90f)
         )
+        // 4 softly curved individual running fingers (relaxed athletic curl)
+        val fOffsets = floatArrayOf(-0.018f, -0.006f, 0.006f, 0.018f)
+        val fLengths = floatArrayOf(0.034f, 0.042f, 0.044f, 0.038f)
+        for (i in 0..3) {
+            val fx = fOffsets[i]
+            val fl = fLengths[i]
+            tubeAlong(
+                points = arrayOf(
+                    floatArrayOf(fx, -0.244f, 0.008f),
+                    floatArrayOf(fx, -0.244f - fl * 0.55f, 0.016f),
+                    floatArrayOf(fx * 0.92f, -0.244f - fl, 0.026f)
+                ),
+                radiiX = floatArrayOf(0.0062f, 0.0054f, 0.0040f),
+                radiiY = floatArrayOf(0.0060f, 0.0052f, 0.0038f),
+                segs = 6,
+                rMat = MAT_SKIN,
+                shades = floatArrayOf(0.92f, 0.94f, 0.84f)
+            )
+        }
     }.build()
 
     private fun buildThigh(): GpuMesh = Builder().apply {
+        // Tapered athletic trousers with subtle quadriceps & knee articulation
         loft(
             listOf(
-                Ring(0f, 0.04f, 0f, 0.076f, 0.078f, 0.0f, shade = 0.84f, r = 1f),
-                Ring(0f, -0.10f, 0f, 0.069f, 0.071f, 0.38f, shade = 0.96f, r = 1f, crease = 0.035f),
-                Ring(0f, -0.21f, 0f, 0.056f, 0.058f, 0.80f, shade = 0.92f, r = 1f, crease = 0.04f),
-                Ring(0f, -YoungRunnerKinematics.THIGH_LEN, 0f, 0.050f, 0.052f, 1.0f, shade = 0.82f, r = 1f)
+                Ring(0f, 0.04f, 0f, 0.075f, 0.078f, 0.0f, shade = 0.84f, r = MAT_FABRIC),
+                Ring(0f, -0.10f, 0.004f, 0.068f, 0.071f, 0.38f, shade = 0.96f, r = MAT_FABRIC, crease = 0.028f),
+                Ring(0f, -0.21f, 0.002f, 0.055f, 0.057f, 0.80f, shade = 0.92f, r = MAT_FABRIC, crease = 0.032f),
+                Ring(0f, -YoungRunnerKinematics.THIGH_LEN, 0f, 0.049f, 0.051f, 1.0f, shade = 0.82f, r = MAT_FABRIC)
             ),
             segs = 14
         )
     }.build()
 
-    private fun buildShinAndRunningShoe(): GpuMesh = Builder().apply {
+    private fun buildShinAndLoftedShoe(): GpuMesh = Builder().apply {
+        // Tapered lower leg with subtle calf curve & ankle jogger cuff
         loft(
             listOf(
-                Ring(0f, 0.02f, 0f, 0.051f, 0.053f, 0.0f, shade = 0.90f, r = 1f),
-                Ring(0f, -0.09f, -0.006f, 0.047f, 0.049f, 0.36f, shade = 0.94f, r = 1f, crease = 0.035f),
-                Ring(0f, -0.21f, -0.003f, 0.037f, 0.039f, 0.80f, shade = 0.84f, r = 1f, crease = 0.045f),
-                Ring(0f, -YoungRunnerKinematics.SHIN_LEN + 0.03f, 0f, 0.034f, 0.036f, 1.0f, shade = 0.76f, r = 1f)
+                Ring(0f, 0.02f, 0f, 0.050f, 0.052f, 0.0f, shade = 0.90f, r = MAT_FABRIC),
+                Ring(0f, -0.09f, -0.008f, 0.047f, 0.050f, 0.36f, shade = 0.96f, r = MAT_FABRIC, crease = 0.026f),
+                Ring(0f, -0.205f, -0.003f, 0.036f, 0.038f, 0.78f, shade = 0.84f, r = MAT_FABRIC, crease = 0.036f),
+                Ring(0f, -YoungRunnerKinematics.SHIN_LEN + 0.032f, 0f, 0.033f, 0.035f, 1.0f, shade = 0.76f, r = MAT_TRIM)
             ),
-            segs = 12
+            segs = 14
         )
-        // Grounded dark sneakers pointing strictly FORWARD (+Z) with muted warm-grey sole
-        val ankleY = -YoungRunnerKinematics.SHIN_LEN
-        box(0f, ankleY + 0.015f, 0.040f, 0.045f, 0.032f, 0.092f, 1f, 0.90f, 0f)
-        box(0f, ankleY + 0.007f, 0.125f, 0.039f, 0.022f, 0.032f, 1f, 0.94f, 0f)
-        box(0f, ankleY - 0.020f, 0.048f, 0.047f, 0.015f, 0.108f, 0.30f, 0.86f, 0f)
+        val ay = -YoungRunnerKinematics.SHIN_LEN
+        // 100% sculpted lofted running sneaker pointing forward (+Z) — ZERO boxes!
+        // Sculpted cushioned midsole & outsole rocker profile
+        tubeAlong(
+            points = arrayOf(
+                floatArrayOf(0f, ay - 0.018f, -0.042f),
+                floatArrayOf(0f, ay - 0.018f, 0.018f),
+                floatArrayOf(0f, ay - 0.016f, 0.088f),
+                floatArrayOf(0f, ay - 0.010f, 0.146f),
+                floatArrayOf(0f, ay - 0.003f, 0.168f)
+            ),
+            radiiX = floatArrayOf(0.041f, 0.044f, 0.045f, 0.040f, 0.022f),
+            radiiY = floatArrayOf(0.016f, 0.015f, 0.013f, 0.011f, 0.008f),
+            segs = 12,
+            rMat = MAT_TRIM,
+            shades = floatArrayOf(0.86f, 0.92f, 0.94f, 0.92f, 0.82f)
+        )
+        // Sculpted upper sneaker vamp, heel counter & rounded toe box
+        tubeAlong(
+            points = arrayOf(
+                floatArrayOf(0f, ay + 0.012f, -0.038f),
+                floatArrayOf(0f, ay + 0.016f, 0.012f),
+                floatArrayOf(0f, ay + 0.009f, 0.072f),
+                floatArrayOf(0f, ay + 0.005f, 0.130f),
+                floatArrayOf(0f, ay + 0.003f, 0.158f)
+            ),
+            radiiX = floatArrayOf(0.038f, 0.041f, 0.041f, 0.035f, 0.018f),
+            radiiY = floatArrayOf(0.032f, 0.030f, 0.026f, 0.020f, 0.012f),
+            segs = 12,
+            rMat = MAT_FABRIC,
+            shades = floatArrayOf(0.84f, 0.94f, 1.00f, 0.98f, 0.88f)
+        )
+        // Subtle raised heel collar tab with metallic reflective accent for clear chase-cam readability
+        ellipsoid(
+            cx = 0f, cy = ay + 0.026f, cz = -0.048f,
+            rx = 0.024f, ry = 0.012f, rz = 0.010f,
+            rMat = MAT_TRIM, shadeBase = 0.96f, bVal = METAL_ON, latSteps = 4, segs = 8
+        )
     }.build()
 
-    private fun buildScarf(): GpuMesh = Builder().apply {
-        box(0f, 0.42f, -0.17f, 0.095f, 0.022f, 0.06f, 0.35f, 0.96f, 0.92f)
-        box(-0.045f, 0.29f, -0.25f, 0.038f, 0.14f, 0.016f, 0.35f, 0.92f, 0.92f)
-        box(0.055f, 0.32f, -0.24f, 0.036f, 0.11f, 0.016f, 0.35f, 0.92f, 0.92f)
+    private fun buildFlowingScarf(): GpuMesh = Builder().apply {
+        // Curved neck wrap hugging shoulders smoothly
+        tubeAlong(
+            points = arrayOf(
+                floatArrayOf(-0.105f, 0.435f, 0.018f),
+                floatArrayOf(-0.088f, 0.422f, -0.095f),
+                floatArrayOf(0.0f, 0.415f, -0.128f),
+                floatArrayOf(0.088f, 0.422f, -0.095f),
+                floatArrayOf(0.105f, 0.435f, 0.018f)
+            ),
+            radiiX = floatArrayOf(0.024f, 0.028f, 0.032f, 0.028f, 0.024f),
+            radiiY = floatArrayOf(0.018f, 0.022f, 0.024f, 0.022f, 0.018f),
+            segs = 8,
+            rMat = MAT_TRIM,
+            shades = floatArrayOf(0.86f, 0.94f, 1.0f, 0.94f, 0.86f),
+            bVal = METAL_ON
+        )
+        // Twin softly rippling windswept cloth scarf tails
+        tubeAlong(
+            points = arrayOf(
+                floatArrayOf(-0.042f, 0.412f, -0.145f),
+                floatArrayOf(-0.062f, 0.340f, -0.225f),
+                floatArrayOf(-0.048f, 0.258f, -0.285f),
+                floatArrayOf(-0.068f, 0.188f, -0.340f)
+            ),
+            radiiX = floatArrayOf(0.032f, 0.036f, 0.030f, 0.016f),
+            radiiY = floatArrayOf(0.010f, 0.011f, 0.009f, 0.006f),
+            segs = 8,
+            rMat = MAT_TRIM,
+            shades = floatArrayOf(0.96f, 0.92f, 0.88f, 0.80f),
+            bVal = METAL_ON
+        )
+        tubeAlong(
+            points = arrayOf(
+                floatArrayOf(0.048f, 0.412f, -0.142f),
+                floatArrayOf(0.068f, 0.352f, -0.212f),
+                floatArrayOf(0.056f, 0.285f, -0.268f),
+                floatArrayOf(0.072f, 0.224f, -0.315f)
+            ),
+            radiiX = floatArrayOf(0.028f, 0.032f, 0.026f, 0.014f),
+            radiiY = floatArrayOf(0.009f, 0.010f, 0.008f, 0.005f),
+            segs = 8,
+            rMat = MAT_TRIM,
+            shades = floatArrayOf(0.96f, 0.92f, 0.88f, 0.80f),
+            bVal = METAL_ON
+        )
     }.build()
 
-    private fun buildCrest(): GpuMesh = Builder().apply {
-        box(-0.18f, 0.40f, -0.02f, 0.048f, 0.042f, 0.068f, 0.4f, 0.96f, 0.96f)
-        box(0.18f, 0.40f, -0.02f, 0.048f, 0.042f, 0.068f, 0.4f, 0.96f, 0.96f)
+    private fun buildShoulderCrest(): GpuMesh = Builder().apply {
+        // Curved sculpted shoulder epaulets hugging deltoid contour (ZERO boxes!)
+        for (side in floatArrayOf(-1f, 1f)) {
+            tubeAlong(
+                points = arrayOf(
+                    floatArrayOf(side * 0.132f, 0.435f, -0.028f),
+                    floatArrayOf(side * 0.184f, 0.418f, -0.010f),
+                    floatArrayOf(side * 0.214f, 0.382f, 0.008f)
+                ),
+                radiiX = floatArrayOf(0.032f, 0.044f, 0.034f),
+                radiiY = floatArrayOf(0.016f, 0.020f, 0.015f),
+                segs = 8,
+                rMat = MAT_TRIM,
+                shades = floatArrayOf(0.92f, 1.02f, 0.90f),
+                bVal = METAL_ON
+            )
+        }
     }.build()
 }

@@ -43,6 +43,7 @@ class ShaderProgram {
     var uWetness = -1
     var uSnowAmount = -1
     var uWindStrength = -1
+    var uNightFactor = -1
 
     fun compile() {
         compileError = null
@@ -93,6 +94,7 @@ class ShaderProgram {
         uWetness = GLES20.glGetUniformLocation(programId, "uWetness")
         uSnowAmount = GLES20.glGetUniformLocation(programId, "uSnowAmount")
         uWindStrength = GLES20.glGetUniformLocation(programId, "uWindStrength")
+        uNightFactor = GLES20.glGetUniformLocation(programId, "uNightFactor")
     }
 
     fun use() {
@@ -249,6 +251,7 @@ class ShaderProgram {
             uniform float uWetness;
             uniform float uSnowAmount;
             uniform float uWindStrength;
+            uniform float uNightFactor;
 
             varying vec3 vWorldPos;
             varying vec3 vNormal;
@@ -350,18 +353,31 @@ class ShaderProgram {
 
                 // Hemisphere sky/ground ambient bounce
                 vec3 fogLin = toLinear(uFogColor);
-                vec3 skyBounce = mix(fogLin * 0.85, toLinear(uCelestialColor) * 0.42, 0.38);
-                vec3 groundBounce = toLinear(uPathColor) * 0.38 + vec3(0.015);
+                vec3 skyBounce = mix(fogLin * 0.85, toLinear(uCelestialColor) * 0.44, 0.40);
+                vec3 groundBounce = toLinear(uPathColor) * 0.36 + vec3(0.015);
                 float hemiFactor = N.y * 0.5 + 0.5;
-                vec3 ambientIbl = mix(groundBounce, skyBounce, hemiFactor) * albedo * ao * mix(0.88, 0.62, uProgressLevel);
+                vec3 envBounce = mix(groundBounce, skyBounce, hemiFactor);
+                vec3 ambientIbl = envBounce * albedo * ao * mix(0.90, 0.66, uProgressLevel);
+
+                // Crisp metallic reflection term so gold coins, brass buckles & alloy trim genuinely gleam
+                if (metallic > 0.45) {
+                    vec3 R = reflect(-V, N);
+                    float refUp = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+                    float horizonGlint = pow(max(1.0 - abs(R.y), 0.0001), 3.0);
+                    vec3 envCol = mix(groundBounce * 1.4, skyBounce * 1.7 + vec3(0.28, 0.24, 0.16), refUp);
+                    envCol += toLinear(uSunColor) * pow(max(dot(R, L), 0.0001), 9.0) * 1.35;
+                    envCol += vec3(0.35, 0.28, 0.14) * horizonGlint;
+                    vec3 Fenv = F0 + (1.0 - F0) * pow(max(1.0 - NdotV, 0.0001), 4.0);
+                    ambientIbl += envCol * Fenv * metallic * (1.0 - roughness * 0.65) * 1.15;
+                }
 
                 // Subtle backlit leaf translucency
                 float backLit = pow(max(dot(V, -L), 0.0001), 3.0) * translucency;
                 vec3 sss = albedo * sunLin * backLit * 0.42;
 
-                // Restrained Fresnel rim for readable silhouettes in dusk/fog
-                float fresnelRim = pow(max(1.0 - NdotV, 0.0001), mix(2.8, 2.1, uProgressLevel));
-                vec3 rimLight = toLinear(uRimColor) * fresnelRim * (0.18 + uProgressLevel * 0.12) * (1.0 - roughness * 0.45);
+                // Restrained Fresnel rim for readable silhouettes in dusk/fog/night
+                float fresnelRim = pow(max(1.0 - NdotV, 0.0001), mix(2.8, 2.0, max(uProgressLevel, uNightFactor)));
+                vec3 rimLight = toLinear(uRimColor) * fresnelRim * (0.20 + max(uProgressLevel, uNightFactor) * 0.14) * (1.0 - roughness * 0.45);
 
                 return directLight + fillLight + ambientIbl + sss + rimLight;
             }
@@ -380,12 +396,14 @@ class ShaderProgram {
                     vec3 colLin = mix(fogLinear, skyGrad, horizonMix);
 
                     // Soft atmospheric night/twilight stars above the canopy horizon
-                    if (y > 0.54 && (uStyleMode == 0 || uStyleMode == 3 || uStyleMode == 4 || uStyleMode == 6)) {
-                        vec2 starCell = floor(vec2(vTexCoord.x * uAspect * 48.0, y * 48.0));
+                    float showStars = step(0.32, uNightFactor);
+                    if (y > 0.54 && showStars > 0.5) {
+                        vec2 starCell = floor(vec2(vTexCoord.x * uAspect * 54.0, y * 54.0));
                         float starSeed = hash21(starCell);
-                        if (starSeed > 0.978) {
-                            float twinkle = 0.45 + 0.55 * sin(uTime * 1.9 + starSeed * 45.0);
-                            colLin += toLinear(uCelestialColor) * twinkle * smoothstep(0.54, 0.80, y) * 0.48;
+                        if (starSeed > 0.974) {
+                            float twinkle = 0.42 + 0.58 * sin(uTime * 1.9 + starSeed * 45.0);
+                            float starFade = smoothstep(0.54, 0.80, y) * smoothstep(0.30, 0.85, uNightFactor);
+                            colLin += toLinear(uCelestialColor) * twinkle * starFade * 0.62;
                         }
                     }
 
@@ -450,6 +468,7 @@ class ShaderProgram {
                 vec3 albedo;
                 vec3 worldN = baseN;
                 float roughness = 0.85;
+                float metallicVal = uMetallic;
                 float ao = 1.0;
                 float translucency = 0.0;
 
@@ -465,8 +484,9 @@ class ShaderProgram {
                     vec3 biomeLeaf = toLinear(uSecondaryColor);
                     albedo = mix(leafLin, leafLin * biomeLeaf * 2.55, 0.56) * (0.86 + 0.24 * vColor.g);
                     if (uSnowAmount > 0.01) {
-                        float topMask = smoothstep(0.32, 0.82, vTexCoord.y) * uSnowAmount * 0.72;
-                        albedo = mix(albedo, vec3(0.76, 0.83, 0.90), topMask);
+                        // Controlled cool slate-blue winter snow frosting (prevents sRGB pure-white washout)
+                        float topMask = smoothstep(0.36, 0.86, vTexCoord.y) * uSnowAmount * 0.48;
+                        albedo = mix(albedo, vec3(0.28, 0.35, 0.44), topMask);
                     }
                     ao = 0.74 + 0.26 * vColor.g;
                     translucency = 0.85;
@@ -486,44 +506,71 @@ class ShaderProgram {
                     albedo = surfacePhoto * mix(vec3(1.0), tintLin / 0.22, 0.68) * (0.78 + 0.22 * vColor.g);
                     albedo *= mix(1.0, 0.76, uWetness);
                     if (uSnowAmount > 0.01) {
-                        float snowNoise = 0.70 + 0.30 * hash21(floor(vWorldPos.xz * 1.6));
-                        albedo = mix(albedo, vec3(0.74, 0.81, 0.88), uSnowAmount * snowNoise * 0.62);
+                        // Keep running asphalt lane center darker for crisp obstacle & coin contrast;
+                        // frost accumulates naturally along curbs & shoulders
+                        float snowNoise = 0.68 + 0.32 * hash21(floor(vWorldPos.xz * 1.4));
+                        float edgeFrost = mix(0.14, 0.66, smoothstep(2.4, 5.1, abs(vWorldPos.x)));
+                        albedo = mix(albedo, vec3(0.30, 0.37, 0.46), uSnowAmount * snowNoise * edgeFrost);
                     }
-                    albedo = clamp(albedo, vec3(0.012), vec3(0.78));
+                    albedo = clamp(albedo, vec3(0.012), vec3(0.62));
 
                     roughness = clamp(normRough.a * uRoughnessScale * mix(1.0, 0.22, uWetness), 0.16, 0.96);
                     ao = 0.80 + 0.20 * vColor.g;
                 } else if (uMode == 5) {
-                    // Young hooded runner matte cloth & leather gear
-                    vec2 fUv = vTexCoord * 2.4;
+                    // Sculpted multi-material human runner:
+                    //   b > 0.85 => brass buckles / metallic trim / reflective sneaker heel tab
+                    //   r > 0.72 => outerwear fabric (hoodie / trousers / pack main canvas)
+                    //   r > 0.42 => leather straps / trim / sneaker sole / cuff
+                    //   r > 0.20 => warm natural human skin (neck / ears / head / hands / fingers)
+                    //   r <= 0.20 => layered dark hair with soft specular sheen
+                    vec2 fUv = vTexCoord * 2.6;
                     vec3 texCol = toLinear(texture2D(uAlbedoMap, fUv).rgb);
                     vec4 normRough = texture2D(uNormalRoughMap, fUv);
-                    worldN = perturbWorldNormal(baseN, normRough.xyz * 2.0 - 1.0, 0.90);
+                    float normStr = vColor.r <= 0.42 ? 0.32 : 0.92;
+                    worldN = perturbWorldNormal(baseN, normRough.xyz * 2.0 - 1.0, normStr);
 
-                    vec3 garmentLinear;
                     if (vColor.b > 0.85) {
-                        garmentLinear = toLinear(uRimColor);
-                    } else if (vColor.r > 0.55) {
-                        garmentLinear = toLinear(uPrimaryColor);
+                        albedo = toLinear(uRimColor) * (0.95 + 0.20 * vColor.g);
+                        metallicVal = 0.82;
+                        roughness = 0.26;
+                    } else if (vColor.r > 0.72) {
+                        vec3 garmentLinear = toLinear(uPrimaryColor);
+                        albedo = garmentLinear * mix(vec3(0.84), texCol * 1.48, 0.45) * (0.74 + 0.30 * vColor.g);
+                        roughness = clamp(normRough.a * uRoughnessScale * mix(1.0, 0.62, uWetness), 0.42, 0.95);
+                    } else if (vColor.r > 0.42) {
+                        vec3 trimLinear = toLinear(uSecondaryColor);
+                        albedo = trimLinear * mix(vec3(0.86), texCol * 1.32, 0.32) * (0.76 + 0.28 * vColor.g);
+                        roughness = clamp(0.62 * uRoughnessScale * mix(1.0, 0.56, uWetness), 0.34, 0.86);
+                    } else if (vColor.r > 0.20) {
+                        // Natural warm skin tone with soft matte-satin sheen
+                        albedo = vec3(0.46, 0.29, 0.19) * (0.78 + 0.26 * vColor.g);
+                        roughness = 0.54;
                     } else {
-                        garmentLinear = toLinear(uSecondaryColor);
+                        // Espresso-charcoal sculpted layered hair catching sky highlights
+                        albedo = vec3(0.036, 0.025, 0.019) * (0.72 + 0.36 * vColor.g);
+                        roughness = 0.36;
                     }
-                    albedo = garmentLinear * mix(vec3(0.84), texCol * 1.45, 0.42) * (0.74 + 0.30 * vColor.g);
-                    roughness = clamp(normRough.a * uRoughnessScale * mix(1.0, 0.62, uWetness), 0.36, 0.95);
                     ao = 0.82 + 0.18 * vColor.g;
                 } else {
-                    // Textured PBR architecture (plaster, clay roof tiles, wood, stone, brushed metal, bark)
+                    // Textured PBR architecture, bark, rocks, and embossed metallic gold coins
                     vec3 texCol = toLinear(texture2D(uAlbedoMap, vTexCoord).rgb);
                     vec4 normRough = texture2D(uNormalRoughMap, vTexCoord);
-                    worldN = perturbWorldNormal(baseN, normRough.xyz * 2.0 - 1.0, 1.35);
+                    float nScale = uMetallic > 0.75 ? 1.65 : 1.35;
+                    worldN = perturbWorldNormal(baseN, normRough.xyz * 2.0 - 1.0, nScale);
 
                     vec3 matTint = toLinear(mix(uPrimaryColor, uSecondaryColor, vColor.b));
-                    albedo = matTint * clamp(texCol * 1.80 + 0.26, 0.26, 1.42) * (0.76 + 0.26 * vColor.g);
-                    if (uSnowAmount > 0.01 && worldN.y > 0.45) {
-                        float cap = smoothstep(0.45, 0.88, worldN.y) * uSnowAmount * 0.78;
-                        albedo = mix(albedo, vec3(0.75, 0.82, 0.89), cap);
+                    if (uMetallic > 0.75) {
+                        // Rich true-gold PBR shading keeping crisp embossed emblem contrast
+                        albedo = mix(texCol, texCol * matTint * 1.55, 0.48) * (0.78 + 0.26 * vColor.g);
+                        roughness = clamp(normRough.a * uRoughnessScale, 0.16, 0.52);
+                    } else {
+                        albedo = matTint * clamp(texCol * 1.80 + 0.26, 0.26, 1.42) * (0.76 + 0.26 * vColor.g);
+                        if (uSnowAmount > 0.01 && worldN.y > 0.48) {
+                            float cap = smoothstep(0.48, 0.88, worldN.y) * uSnowAmount * 0.56;
+                            albedo = mix(albedo, vec3(0.32, 0.39, 0.48), cap);
+                        }
+                        roughness = clamp(normRough.a * uRoughnessScale * mix(1.0, 0.45, uWetness), 0.24, 0.96);
                     }
-                    roughness = clamp(normRough.a * uRoughnessScale * mix(1.0, 0.45, uWetness), 0.24, 0.96);
                     ao = 0.74 + 0.26 * vColor.g;
                 }
 
@@ -533,7 +580,7 @@ class ShaderProgram {
                     V,
                     L,
                     roughness,
-                    uMetallic,
+                    metallicVal,
                     ao,
                     translucency
                 );

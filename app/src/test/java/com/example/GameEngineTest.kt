@@ -451,4 +451,163 @@ class GameEngineTest {
         assertEquals(2, com.example.game.model.AudioMode.entries.size)
         assertEquals(com.example.game.model.AudioMode.RELAX, com.example.game.model.AudioMode.fromId("relax"))
     }
+
+    @Test
+    fun `border tree clearance math prevents canopy overlap with vehicles and uses varied species`() {
+        val scales = listOf(0.9f, 1.15f, 1.45f)
+        for (variant in TreeVariant.entries) {
+            val localRadius = TreeGenerator.canopyRadiusLocal(variant)
+            assertTrue("Canopy radius for $variant must be positive", localRadius > 0.5f)
+            for (scale in scales) {
+                val minX = TreeGenerator.minBorderTrunkX(variant, scale, TreeGenerator.VEHICLE_OUTER_EDGE_X)
+                val canopyInnerEdge = minX - localRadius * scale
+                assertTrue(
+                    "Canopy edge ($canopyInnerEdge) for $variant @ $scale must clear vehicle edge (${TreeGenerator.VEHICLE_OUTER_EDGE_X})",
+                    canopyInnerEdge >= TreeGenerator.VEHICLE_OUTER_EDGE_X - 0.001f
+                )
+            }
+        }
+
+        val gen = TreeGenerator(random = Random(42))
+        gen.resetAndSeedInitialForest()
+        val borderTrees = gen.pool.filter { it.active && it.isDecorativeBorder }
+        assertTrue("Expected populated decorative border forest", borderTrees.size >= 20)
+        val borderVariants = borderTrees.map { it.variant }.toSet()
+        assertTrue("Expected diverse tree species in border forest, got $borderVariants", borderVariants.size >= 4)
+        for (tree in borderTrees) {
+            val expectedMin = TreeGenerator.minBorderTrunkX(tree.variant, tree.widthScale, TreeGenerator.VEHICLE_OUTER_EDGE_X)
+            assertTrue(
+                "Border tree ${tree.variant} at x=${tree.x} must be >= $expectedMin",
+                abs(tree.x) >= expectedMin - 0.05f
+            )
+        }
+    }
+
+    @Test
+    fun `landing absorption timer activates on normal landing and skips on slide fast-fall`() {
+        val controller = PlayerController()
+        assertEquals(0f, controller.landingProgress, 0.0001f)
+
+        // Normal jump -> let gravity land naturally
+        assertTrue(controller.triggerJump())
+        var sawLandingActive = false
+        repeat(80) {
+            controller.update(0.02f, 14f, ControlMode.BUTTONS, leftHeld = false, rightHeld = false, gyroTiltNormalized = 0f)
+            if (!controller.isJumping && controller.landingProgress > 0f) {
+                sawLandingActive = true
+            }
+        }
+        assertTrue("Normal touchdown should activate landingProgress", sawLandingActive)
+        assertEquals("Landing timer should decay back to 0", 0f, controller.landingProgress, 0.001f)
+
+        // Jump -> triggerSlide mid-air -> fast-fall into slide (landingProgress stays 0)
+        controller.reset()
+        assertEquals(0f, controller.landingProgress, 0.0001f)
+        assertTrue(controller.triggerJump())
+        repeat(6) {
+            controller.update(0.02f, 14f, ControlMode.BUTTONS, leftHeld = false, rightHeld = false, gyroTiltNormalized = 0f)
+        }
+        assertTrue(controller.triggerSlide())
+        repeat(20) {
+            controller.update(0.02f, 14f, ControlMode.BUTTONS, leftHeld = false, rightHeld = false, gyroTiltNormalized = 0f)
+            if (!controller.isJumping && controller.isSliding) {
+                assertEquals("Fast-fall into slide must skip upright landing bounce", 0f, controller.landingProgress, 0.001f)
+            }
+        }
+    }
+
+    @Test
+    fun `runner kinematics respond to idle breathing sprint speed landing impact turning bank and lock backpack`() {
+        val idleA = com.example.game.renderer.YoungRunnerKinematics.solve(
+            runCycle = 0.0f,
+            isDying = false,
+            deathProgress = 0f,
+            isJumping = false,
+            isSliding = false,
+            slideProgress = 0f,
+            forwardSpeed = 0f,
+            lateralVelocity = 0f,
+            landingProgress = 0f,
+            isIdle = true
+        )
+        val idleB = com.example.game.renderer.YoungRunnerKinematics.solve(
+            runCycle = 1.57f,
+            isDying = false,
+            deathProgress = 0f,
+            isJumping = false,
+            isSliding = false,
+            slideProgress = 0f,
+            forwardSpeed = 0f,
+            lateralVelocity = 0f,
+            landingProgress = 0f,
+            isIdle = true
+        )
+        assertTrue("Idle pose should stay nearly upright", idleA.torsoLeanDeg in 0f..10f)
+        assertNotEquals("Idle breathing should vary subtle hip/shoulder motion", idleA.hipY, idleB.hipY, 0.0001f)
+
+        val slowRun = com.example.game.renderer.YoungRunnerKinematics.solve(
+            runCycle = 0.6f, isDying = false, deathProgress = 0f,
+            isJumping = false, isSliding = false, slideProgress = 0f,
+            forwardSpeed = 12.8f, lateralVelocity = 0f, landingProgress = 0f, isIdle = false
+        )
+        val fastRun = com.example.game.renderer.YoungRunnerKinematics.solve(
+            runCycle = 0.6f, isDying = false, deathProgress = 0f,
+            isJumping = false, isSliding = false, slideProgress = 0f,
+            forwardSpeed = 28.0f, lateralVelocity = 0f, landingProgress = 0f, isIdle = false
+        )
+        assertTrue("Higher sprint speed should increase forward torso lean", fastRun.torsoLeanDeg > slowRun.torsoLeanDeg)
+
+        val landPose = com.example.game.renderer.YoungRunnerKinematics.solve(
+            runCycle = 0.6f, isDying = false, deathProgress = 0f,
+            isJumping = false, isSliding = false, slideProgress = 0f,
+            forwardSpeed = 14.0f, lateralVelocity = 0f, landingProgress = 0.5f, isIdle = false
+        )
+        assertTrue("Landing absorption should lower hip height", landPose.hipY < slowRun.hipY)
+        assertTrue("Landing absorption should bend knees", landPose.leftKneeDeg > 15f && landPose.rightKneeDeg > 15f)
+
+        val turnRightPose = com.example.game.renderer.YoungRunnerKinematics.solve(
+            runCycle = 0.6f, isDying = false, deathProgress = 0f,
+            isJumping = false, isSliding = false, slideProgress = 0f,
+            forwardSpeed = 16.0f, lateralVelocity = 10.0f, landingProgress = 0f, isIdle = false
+        )
+        assertTrue("Turning should apply torso bank", abs(turnRightPose.torsoBankDeg) > 1.0f)
+        assertTrue("Turning should apply subtle torso yaw", abs(turnRightPose.torsoYawDeg) > 1.0f)
+
+        for (pose in listOf(idleA, slowRun, fastRun, landPose, turnRightPose)) {
+            assertTrue("Backpack bob must stay tightly locked, got ${pose.packBobY}", abs(pose.packBobY) <= 0.006f)
+            assertTrue("Backpack sway must stay tightly locked, got ${pose.packSwayDeg}", abs(pose.packSwayDeg) <= 0.9f)
+        }
+    }
+
+    @Test
+    fun `time of day mode embossed coin disc runner mesh density and coin burst pool work cleanly`() {
+        // TimeOfDayMode parsing & fallback
+        assertEquals(3, com.example.game.model.TimeOfDayMode.entries.size)
+        assertEquals(com.example.game.model.TimeOfDayMode.AUTO, com.example.game.model.TimeOfDayMode.fromId("auto"))
+        assertEquals(com.example.game.model.TimeOfDayMode.DAY, com.example.game.model.TimeOfDayMode.fromId("day"))
+        assertEquals(com.example.game.model.TimeOfDayMode.NIGHT, com.example.game.model.TimeOfDayMode.fromId("night"))
+        assertEquals(com.example.game.model.TimeOfDayMode.AUTO, com.example.game.model.TimeOfDayMode.fromId("unknown"))
+        assertNotNull(com.example.game.data.LastForestDatabase.MIGRATION_3_4)
+
+        // Beveled milled coin disc has high-craft geometry (28 segments * 36 verts = 1008)
+        val scenery = com.example.game.renderer.RoadSceneryFactory.buildAll()
+        assertTrue("Expected >= 200 coin disc vertices, got ${scenery.coinDisc.vertexCount}", scenery.coinDisc.vertexCount >= 900)
+
+        // Upgraded lofted runner meshes are rich and non-primitive
+        val runner = com.example.game.renderer.YoungRunnerMeshFactory.buildAll()
+        assertTrue("Expected sculpted torso > 250 verts, got ${runner.torso.vertexCount}", runner.torso.vertexCount > 250)
+        assertTrue("Expected layered hair & head > 250 verts, got ${runner.hoodHead.vertexCount}", runner.hoodHead.vertexCount > 250)
+        assertTrue("Expected ergonomic backpack > 250 verts, got ${runner.backpack.vertexCount}", runner.backpack.vertexCount > 250)
+        assertTrue("Expected sculpted hand/forearm > 180 verts, got ${runner.forearmHand.vertexCount}", runner.forearmHand.vertexCount > 180)
+        assertTrue("Expected lofted running shoe/shin > 180 verts, got ${runner.shinShoe.vertexCount}", runner.shinShoe.vertexCount > 180)
+
+        // Zero-allocation coin pickup sparkle burst pool activates and fades out cleanly
+        val engine = GameEngine()
+        engine.startNewRun()
+        assertTrue(engine.coinBursts.none { it.active })
+        engine.emitCoinBurst(0.5f, 1.0f, 2.0f)
+        assertEquals(8, engine.coinBursts.count { it.active })
+        repeat(40) { engine.stepGameplay(0.03f) }
+        assertTrue("Coin bursts should deactivate after maxAge", engine.coinBursts.none { it.active })
+    }
 }

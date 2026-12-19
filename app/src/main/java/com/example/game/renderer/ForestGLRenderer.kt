@@ -14,8 +14,10 @@ import com.example.game.model.ObstacleType
 import com.example.game.model.RoadSegment
 import com.example.game.model.RunnerEffect
 import com.example.game.model.SceneryKit
+import com.example.game.model.TimeOfDayMode
 import com.example.game.model.TreeVariant
 import com.example.game.model.WeatherMode
+import com.example.game.engine.TreeGenerator
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
@@ -47,6 +49,7 @@ class ForestGLRenderer(
     @Volatile var activeCosmetic: CharacterCosmetic = CharacterCosmetic.FOREST_EXPLORER
     @Volatile var activeEffect: RunnerEffect = RunnerEffect.NONE
     @Volatile var weatherMode: WeatherMode = WeatherMode.SUNNY
+    @Volatile var timeOfDayMode: TimeOfDayMode = TimeOfDayMode.AUTO
     @Volatile var graphicsQuality: GraphicsQuality = GraphicsQuality.AUTO
     @Volatile var isGameplayActive: Boolean = false
     @Volatile var onFrameTick: (() -> Unit)? = null
@@ -69,6 +72,8 @@ class ForestGLRenderer(
     private lateinit var unitQuad: GpuMesh
     private lateinit var verticalQuad: GpuMesh
     private lateinit var horizonRidge: GpuMesh
+    private lateinit var boulderMesh: GpuMesh
+    private lateinit var fallenLogMesh: GpuMesh
     private lateinit var roadMeshes: RoadSceneryMeshes
     private lateinit var runnerMeshes: YoungRunnerMeshes
 
@@ -86,6 +91,42 @@ class ForestGLRenderer(
     private val vpMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
+    // Pre-allocated scratch matrices for zero per-frame heap churn
+    private val runnerBaseMatrix = FloatArray(16)
+    private val runnerUpperMatrix = FloatArray(16)
+    private val armShoulderMatrix = FloatArray(16)
+    private val legHipMatrix = FloatArray(16)
+    private val rgbCache = HashMap<Long, FloatArray>(96)
+    private val fogScratch = FloatArray(3)
+    private val sunScratch = FloatArray(3)
+    private val skyBotScratch = FloatArray(3)
+    private val skyTopScratch = FloatArray(3)
+    private val celestialScratch = FloatArray(3)
+    private val lightDirScratch = FloatArray(3)
+    private val leafVarScratch = FloatArray(3)
+
+    // Reusable static PBR material tints (zero allocation inside draw loop)
+    private val trouserRgb = floatArrayOf(0.14f, 0.16f, 0.19f)
+    private val jacketTrimRgb = floatArrayOf(0.28f, 0.25f, 0.21f)
+    private val shoeSoleRgb = floatArrayOf(0.52f, 0.50f, 0.47f)
+    private val coinGoldPrimary = floatArrayOf(0.98f, 0.78f, 0.22f)
+    private val coinGoldSecondary = floatArrayOf(0.76f, 0.52f, 0.12f)
+    private val coinRimGold = floatArrayOf(1.0f, 0.88f, 0.46f)
+    private val mossLogRgb = floatArrayOf(0.38f, 0.28f, 0.18f)
+    private val mossCapRgb = floatArrayOf(0.24f, 0.44f, 0.22f)
+    private val boulderRgb = floatArrayOf(0.42f, 0.43f, 0.41f)
+    private val boulderMossRgb = floatArrayOf(0.26f, 0.42f, 0.24f)
+    private val beaconTopRgb = floatArrayOf(0.92f, 0.28f, 0.18f)
+    private val beaconDefaultRgb = floatArrayOf(0.92f, 0.56f, 0.16f)
+    private val barrierBodyRgb = floatArrayOf(0.36f, 0.35f, 0.33f)
+    private val barrierTrimRgb = floatArrayOf(0.24f, 0.23f, 0.22f)
+    private val branchGlowPrimary = floatArrayOf(0.98f, 0.80f, 0.24f)
+    private val branchGlowSecondary = floatArrayOf(0.98f, 0.52f, 0.18f)
+    private val glbWhiteTint = floatArrayOf(1f, 1f, 1f)
+    private val curbDefaultRgb = floatArrayOf(0.32f, 0.33f, 0.35f)
+    private val curbVillageRgb = floatArrayOf(0.36f, 0.33f, 0.29f)
+    private val curbDesertRgb = floatArrayOf(0.46f, 0.38f, 0.28f)
+    private val curbSnowRgb = floatArrayOf(0.44f, 0.48f, 0.52f)
 
     private var viewportAspect = 16f / 9f
     private var lastFrameNanos = 0L
@@ -128,6 +169,8 @@ class ForestGLRenderer(
         unitQuad = MeshFactory.buildQuadUnit().apply { uploadToGpu() }
         verticalQuad = MeshFactory.buildVerticalQuad().apply { uploadToGpu() }
         horizonRidge = MeshFactory.buildHorizonRidge().apply { uploadToGpu() }
+        boulderMesh = MeshFactory.buildBoulderMesh().apply { uploadToGpu() }
+        fallenLogMesh = MeshFactory.buildFallenLogMesh().apply { uploadToGpu() }
 
         roadMeshes = RoadSceneryFactory.buildAll().apply { uploadToGpu() }
         runnerMeshes = YoungRunnerMeshFactory.buildAll().apply { uploadToGpu() }
@@ -183,37 +226,69 @@ class ForestGLRenderer(
         val snap = engine.snapshot()
         val theme = activeTheme
         val weather = weatherMode
+        val tod = timeOfDayMode
         val cosmetic = activeCosmetic
         val effect = activeEffect
         val effectiveWetness = maxOf(theme.wetRoadFactor, weather.wetnessBoost)
         val effectiveSnow = if (theme.sceneryKit == SceneryKit.SNOW_ALPINE) {
-            maxOf(weather.snowAmount, 0.55f)
+            maxOf(weather.snowAmount, 0.45f)
         } else {
             weather.snowAmount
+        }
+
+        // Independent Day/Night factor (0 = daylight, 1 = full night)
+        val autoNight = when (theme.renderStyle.shaderStyleId) {
+            0, 4 -> 0.88f
+            6 -> 0.55f
+            else -> 0.0f
+        }
+        val nightFactor = when (tod) {
+            TimeOfDayMode.AUTO -> autoNight
+            TimeOfDayMode.DAY -> 0.0f
+            TimeOfDayMode.NIGHT -> 1.0f
         }
 
         val targetDiff = if (isGameplayActive) snap.difficultyLevel else 0.18f
         smoothDifficulty += (targetDiff - smoothDifficulty) * (1f - exp(-2.2f * rawDt))
 
         val baseFog = hexToRgb(theme.fogColor)
-        val fogDarkScale = (1.0f - smoothDifficulty * 0.16f) * (1.0f - weather.skyDarken * 0.55f)
-        val fogRgb = when (weather) {
-            WeatherMode.SNOW -> floatArrayOf(
-                (baseFog[0] * 0.65f + 0.30f).coerceAtMost(0.86f),
-                (baseFog[1] * 0.68f + 0.30f).coerceAtMost(0.88f),
-                (baseFog[2] * 0.72f + 0.32f).coerceAtMost(0.92f)
-            )
-            WeatherMode.RAIN -> floatArrayOf(
-                baseFog[0] * fogDarkScale * 0.90f,
-                baseFog[1] * fogDarkScale * 0.94f,
-                (baseFog[2] * fogDarkScale * 1.06f).coerceAtMost(0.90f)
-            )
-            else -> floatArrayOf(
-                baseFog[0] * fogDarkScale,
-                baseFog[1] * fogDarkScale,
-                baseFog[2] * (1.0f - smoothDifficulty * 0.08f)
-            )
+        val fogDarkScale = (1.0f - smoothDifficulty * 0.14f) * (1.0f - weather.skyDarken * 0.48f)
+        when (weather) {
+            WeatherMode.SNOW -> {
+                // Controlled cool slate-blue winter fog — ZERO pure-white washout!
+                fogScratch[0] = (baseFog[0] * 0.52f + 0.16f).coerceIn(0.16f, 0.54f)
+                fogScratch[1] = (baseFog[1] * 0.56f + 0.19f).coerceIn(0.19f, 0.59f)
+                fogScratch[2] = (baseFog[2] * 0.62f + 0.23f).coerceIn(0.24f, 0.65f)
+            }
+            WeatherMode.RAIN -> {
+                fogScratch[0] = baseFog[0] * fogDarkScale * 0.86f
+                fogScratch[1] = baseFog[1] * fogDarkScale * 0.92f
+                fogScratch[2] = (baseFog[2] * fogDarkScale * 1.06f).coerceAtMost(0.84f)
+            }
+            else -> {
+                fogScratch[0] = baseFog[0] * fogDarkScale
+                fogScratch[1] = baseFog[1] * fogDarkScale
+                fogScratch[2] = baseFog[2] * (1.0f - smoothDifficulty * 0.06f)
+            }
         }
+        // Apply independent Day / Night atmospheric shift cleanly on top of weather
+        when (tod) {
+            TimeOfDayMode.DAY -> {
+                val r = if (weather == WeatherMode.SNOW) 0.46f else 0.58f
+                val g = if (weather == WeatherMode.SNOW) 0.52f else 0.66f
+                val b = if (weather == WeatherMode.SNOW) 0.60f else 0.72f
+                fogScratch[0] = (fogScratch[0] * 0.55f + r * 0.45f).coerceIn(0.20f, 0.74f)
+                fogScratch[1] = (fogScratch[1] * 0.55f + g * 0.45f).coerceIn(0.24f, 0.76f)
+                fogScratch[2] = (fogScratch[2] * 0.55f + b * 0.45f).coerceIn(0.28f, 0.80f)
+            }
+            TimeOfDayMode.NIGHT -> {
+                fogScratch[0] = (fogScratch[0] * 0.34f + 0.06f).coerceIn(0.06f, 0.24f)
+                fogScratch[1] = (fogScratch[1] * 0.38f + 0.09f).coerceIn(0.09f, 0.30f)
+                fogScratch[2] = (fogScratch[2] * 0.48f + 0.14f).coerceIn(0.14f, 0.40f)
+            }
+            TimeOfDayMode.AUTO -> Unit
+        }
+        val fogRgb = fogScratch
         GLES20.glClearColor(fogRgb[0], fogRgb[1], fogRgb[2], 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         if (!isRendererReady) return
@@ -244,15 +319,45 @@ class ForestGLRenderer(
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
         val sunRaw = hexToRgb(theme.celestialColor)
-        val sunColor = floatArrayOf(
-            (sunRaw[0] * weather.sunBoost).coerceIn(0.15f, 1f),
-            (sunRaw[1] * weather.sunBoost).coerceIn(0.15f, 1f),
-            (sunRaw[2] * weather.sunBoost).coerceIn(0.15f, 1f)
-        )
+        when (tod) {
+            TimeOfDayMode.DAY -> {
+                celestialScratch[0] = 0.98f
+                celestialScratch[1] = 0.92f
+                celestialScratch[2] = 0.76f
+                lightDirScratch[0] = 0.44f
+                lightDirScratch[1] = 0.80f
+                lightDirScratch[2] = -0.40f
+            }
+            TimeOfDayMode.NIGHT -> {
+                celestialScratch[0] = 0.68f
+                celestialScratch[1] = 0.78f
+                celestialScratch[2] = 0.94f
+                lightDirScratch[0] = -0.34f
+                lightDirScratch[1] = 0.72f
+                lightDirScratch[2] = -0.60f
+            }
+            TimeOfDayMode.AUTO -> {
+                celestialScratch[0] = sunRaw[0]
+                celestialScratch[1] = sunRaw[1]
+                celestialScratch[2] = sunRaw[2]
+                lightDirScratch[0] = theme.lightDirection[0]
+                lightDirScratch[1] = theme.lightDirection[1]
+                lightDirScratch[2] = theme.lightDirection[2]
+            }
+        }
+        val todSunMult = when (tod) {
+            TimeOfDayMode.DAY -> 1.06f
+            TimeOfDayMode.NIGHT -> 0.54f
+            TimeOfDayMode.AUTO -> 1.0f
+        }
+        sunScratch[0] = (celestialScratch[0] * weather.sunBoost * todSunMult).coerceIn(0.18f, 1f)
+        sunScratch[1] = (celestialScratch[1] * weather.sunBoost * todSunMult).coerceIn(0.20f, 1f)
+        sunScratch[2] = (celestialScratch[2] * weather.sunBoost * todSunMult).coerceIn(0.22f, 1f)
+        val sunColor = sunScratch
 
         shader.use()
         bindPbrTextures(textures.whiteDefault, textures.flatNormalDefault)
-        GLES20.glUniform3fv(shader.uLightDir, 1, theme.lightDirection, 0)
+        GLES20.glUniform3fv(shader.uLightDir, 1, lightDirScratch, 0)
         GLES20.glUniform3f(shader.uCamPos, camX, camY, camZ)
         GLES20.glUniform3fv(shader.uSunColor, 1, sunColor, 0)
         GLES20.glUniform3fv(shader.uFogColor, 1, fogRgb, 0)
@@ -267,11 +372,12 @@ class ForestGLRenderer(
         GLES20.glUniform1f(shader.uWetness, effectiveWetness)
         GLES20.glUniform1f(shader.uSnowAmount, effectiveSnow)
         GLES20.glUniform1f(shader.uWindStrength, weather.windStrength)
+        GLES20.glUniform1f(shader.uNightFactor, nightFactor)
 
         // 1. Panoramic sky dome & distant horizon ridge
         GLES20.glDepthMask(false)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-        renderSkyAndHorizon(theme, weather)
+        renderSkyAndHorizon(theme, weather, tod)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthMask(true)
 
@@ -288,16 +394,17 @@ class ForestGLRenderer(
         // 4. Playable obstacles (FULL_TRUNK/bollards, LOW_LOG, HIGH_BRANCH) + botanical trees & ferns
         renderObstacles(theme, effectiveWetness)
 
-        // 5. Spinning golden collectible coins
+        // 5. Spinning metallic gold embossed coins
         renderCoins(theme)
 
-        // 6. Jointed Young Hooded Runner (seamless oval joints, contoured torso-locked backpack, jump/slide poses)
+        // 6. Sculpted human adventure runner (layered hair, neck, ears, draped hood, ergonomic pack, fingers, lofted sneakers)
         renderYoungHoodedRunner(snap, cosmetic)
 
-        // 7. Runner effects & real Weather particles (Rain streaks, Snow flakes, Wind leaves, Sunny dust)
+        // 7. Runner effects, golden coin pickup bursts & weather particles
         GLES20.glDepthMask(false)
         renderRunnerEffects(snap, cosmetic, effect)
-        renderParticles(theme, weather)
+        renderCoinBursts()
+        renderParticles(theme, weather, nightFactor)
         GLES20.glDepthMask(true)
 
         if (renderedFrames == 0L) {
@@ -319,37 +426,80 @@ class ForestGLRenderer(
         GLES20.glUniform1i(shader.uNormalRoughMap, 1)
     }
 
-    private fun renderSkyAndHorizon(theme: GameTheme, weather: WeatherMode) {
+    private fun renderSkyAndHorizon(theme: GameTheme, weather: WeatherMode, tod: TimeOfDayMode) {
         val skyBot = hexToRgb(theme.skyBottomColor)
         val skyTop = hexToRgb(theme.skyTopColor)
         val darken = 1.0f - weather.skyDarken
-        val botAdj = when (weather) {
-            WeatherMode.SNOW -> floatArrayOf(skyBot[0] * 0.72f + 0.25f, skyBot[1] * 0.75f + 0.25f, skyBot[2] * 0.80f + 0.22f)
-            else -> floatArrayOf(skyBot[0] * darken, skyBot[1] * darken, skyBot[2] * darken)
+        if (weather == WeatherMode.SNOW) {
+            // Controlled overcast winter sky (cool slate-blue, NOT blinding white)
+            skyBotScratch[0] = (skyBot[0] * 0.48f + 0.19f).coerceIn(0.22f, 0.56f)
+            skyBotScratch[1] = (skyBot[1] * 0.52f + 0.22f).coerceIn(0.26f, 0.62f)
+            skyBotScratch[2] = (skyBot[2] * 0.58f + 0.26f).coerceIn(0.32f, 0.68f)
+            skyTopScratch[0] = (skyTop[0] * 0.48f + 0.11f).coerceIn(0.14f, 0.36f)
+            skyTopScratch[1] = (skyTop[1] * 0.52f + 0.15f).coerceIn(0.18f, 0.44f)
+            skyTopScratch[2] = (skyTop[2] * 0.58f + 0.19f).coerceIn(0.24f, 0.52f)
+        } else {
+            skyBotScratch[0] = skyBot[0] * darken
+            skyBotScratch[1] = skyBot[1] * darken
+            skyBotScratch[2] = skyBot[2] * darken
+            skyTopScratch[0] = skyTop[0] * darken
+            skyTopScratch[1] = skyTop[1] * darken
+            skyTopScratch[2] = skyTop[2] * darken
         }
-        val topAdj = when (weather) {
-            WeatherMode.SNOW -> floatArrayOf(skyTop[0] * 0.72f + 0.20f, skyTop[1] * 0.74f + 0.22f, skyTop[2] * 0.78f + 0.24f)
-            else -> floatArrayOf(skyTop[0] * darken, skyTop[1] * darken, skyTop[2] * darken)
+        when (tod) {
+            TimeOfDayMode.DAY -> {
+                val topR = if (weather == WeatherMode.SNOW) 0.26f else 0.22f
+                val topG = if (weather == WeatherMode.SNOW) 0.36f else 0.46f
+                val topB = if (weather == WeatherMode.SNOW) 0.48f else 0.68f
+                val botR = if (weather == WeatherMode.SNOW) 0.48f else 0.64f
+                val botG = if (weather == WeatherMode.SNOW) 0.55f else 0.76f
+                val botB = if (weather == WeatherMode.SNOW) 0.64f else 0.80f
+                skyTopScratch[0] = (skyTopScratch[0] * 0.40f + topR * 0.60f).coerceIn(0.18f, 0.62f)
+                skyTopScratch[1] = (skyTopScratch[1] * 0.40f + topG * 0.60f).coerceIn(0.28f, 0.68f)
+                skyTopScratch[2] = (skyTopScratch[2] * 0.40f + topB * 0.60f).coerceIn(0.40f, 0.78f)
+                skyBotScratch[0] = (skyBotScratch[0] * 0.40f + botR * 0.60f).coerceIn(0.32f, 0.74f)
+                skyBotScratch[1] = (skyBotScratch[1] * 0.40f + botG * 0.60f).coerceIn(0.38f, 0.80f)
+                skyBotScratch[2] = (skyBotScratch[2] * 0.40f + botB * 0.60f).coerceIn(0.44f, 0.84f)
+            }
+            TimeOfDayMode.NIGHT -> {
+                skyTopScratch[0] = (skyTopScratch[0] * 0.28f + 0.03f).coerceIn(0.03f, 0.14f)
+                skyTopScratch[1] = (skyTopScratch[1] * 0.32f + 0.05f).coerceIn(0.05f, 0.18f)
+                skyTopScratch[2] = (skyTopScratch[2] * 0.42f + 0.11f).coerceIn(0.10f, 0.30f)
+                skyBotScratch[0] = (skyBotScratch[0] * 0.32f + 0.07f).coerceIn(0.07f, 0.24f)
+                skyBotScratch[1] = (skyBotScratch[1] * 0.36f + 0.11f).coerceIn(0.11f, 0.30f)
+                skyBotScratch[2] = (skyBotScratch[2] * 0.45f + 0.17f).coerceIn(0.16f, 0.42f)
+            }
+            TimeOfDayMode.AUTO -> Unit
         }
         GLES20.glUniform1i(shader.uMode, 6)
-        GLES20.glUniform3fv(shader.uPrimaryColor, 1, botAdj, 0)
-        GLES20.glUniform3fv(shader.uSecondaryColor, 1, topAdj, 0)
+        GLES20.glUniform3fv(shader.uPrimaryColor, 1, skyBotScratch, 0)
+        GLES20.glUniform3fv(shader.uSecondaryColor, 1, skyTopScratch, 0)
         val orbNdcX = when (theme.sceneryKit) {
             SceneryKit.DARK_HIGHWAY, SceneryKit.SNOW_ALPINE -> 0.24f
             SceneryKit.NEON_CITY, SceneryKit.UNDERGROUND_TUNNEL -> 0.50f
             else -> 0.74f
         }
-        GLES20.glUniform2f(shader.uCelestialPos, orbNdcX, 0.77f)
-        GLES20.glUniform3fv(shader.uCelestialColor, 1, hexToRgb(theme.celestialColor), 0)
+        val orbY = if (tod == TimeOfDayMode.DAY) 0.82f else 0.76f
+        GLES20.glUniform2f(shader.uCelestialPos, orbNdcX, orbY)
+        GLES20.glUniform3fv(shader.uCelestialColor, 1, celestialScratch, 0)
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.setIdentityM(mvpMatrix, 0)
         GLES20.glUniformMatrix4fv(shader.uMVPMatrix, 1, false, mvpMatrix, 0)
         GLES20.glUniformMatrix4fv(shader.uModelMatrix, 1, false, modelMatrix, 0)
         screenSkyQuad.draw(shader)
 
+        // Layered atmospheric mountain ridges for rich horizon depth
         GLES20.glUniform1i(shader.uMode, 2)
+        GLES20.glUniform3fv(shader.uPrimaryColor, 1, fogScratch, 0)
+        GLES20.glUniform3fv(shader.uSecondaryColor, 1, skyBotScratch, 0)
+        GLES20.glUniform1f(shader.uAlpha, 0.85f)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, -14f, 1.5f, 134f)
+        Matrix.scaleM(modelMatrix, 0, 1.15f, 1.55f, 1f)
+        drawWithModel(horizonRidge)
+
         GLES20.glUniform3fv(shader.uPrimaryColor, 1, hexToRgb(theme.groundSecondaryColor), 0)
-        GLES20.glUniform3fv(shader.uSecondaryColor, 1, hexToRgb(theme.fogColor), 0)
+        GLES20.glUniform3fv(shader.uSecondaryColor, 1, fogScratch, 0)
         GLES20.glUniform1f(shader.uAlpha, 1f)
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, 0f, -0.5f, 108f)
@@ -364,10 +514,10 @@ class ForestGLRenderer(
     private fun renderWorldLockedRoadAndScenery(theme: GameTheme, effectiveWetness: Float) {
         val roadRgb = hexToRgb(theme.pathColor)
         val curbRgb = when (theme.sceneryKit) {
-            SceneryKit.VILLAGE_LIFE, SceneryKit.ANCIENT_STONE -> floatArrayOf(0.36f, 0.33f, 0.29f)
-            SceneryKit.DESERT_CANYON -> floatArrayOf(0.46f, 0.38f, 0.28f)
-            SceneryKit.SNOW_ALPINE -> floatArrayOf(0.44f, 0.48f, 0.52f)
-            else -> floatArrayOf(0.32f, 0.33f, 0.35f)
+            SceneryKit.VILLAGE_LIFE, SceneryKit.ANCIENT_STONE -> curbVillageRgb
+            SceneryKit.DESERT_CANYON -> curbDesertRgb
+            SceneryKit.SNOW_ALPINE -> curbSnowRgb
+            else -> curbDefaultRgb
         }
         val shoulderRgb = hexToRgb(theme.groundPrimaryColor)
         val shoulderSecRgb = hexToRgb(theme.groundSecondaryColor)
@@ -405,8 +555,46 @@ class ForestGLRenderer(
             drawWithModel(roadMeshes.curbsAndShoulders)
         }
 
-        // Pass C: Lush tropical green ferns lining outer shoulders (outside ±5.5m)
-        if (theme.sceneryKit != SceneryKit.UNDERGROUND_TUNNEL) {
+        // Pass C: Lush tropical green ferns, boulders & mossy fallen logs strictly outside vehicles (±9.2m+)
+        val allowNaturalGroundProps = when (theme.sceneryKit) {
+            SceneryKit.UNDERGROUND_TUNNEL,
+            SceneryKit.VILLAGE_LIFE,
+            SceneryKit.CITY_URBAN,
+            SceneryKit.NEON_CITY,
+            SceneryKit.INDUSTRIAL_ZONE -> false
+            else -> true
+        }
+        if (allowNaturalGroundProps) {
+            // Opaque rocks & fallen timber first (writes depth cleanly before alpha-cutout ferns)
+            GLES20.glUniform1i(shader.uMode, 0)
+            bindPbrTextures(textures.stoneCurbAlbedo, textures.stoneCurbNormalRough)
+            GLES20.glUniform3fv(shader.uPrimaryColor, 1, boulderRgb, 0)
+            GLES20.glUniform3fv(shader.uSecondaryColor, 1, boulderMossRgb, 0)
+            GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
+            GLES20.glUniform1f(shader.uMetallic, 0.02f)
+            GLES20.glUniform1f(shader.uRoughnessScale, 0.92f)
+            GLES20.glUniform1f(shader.uWetness, effectiveWetness * 0.45f)
+            for (seg in engine.roadSegments) {
+                if (seg.z > 118f) continue
+                val sideA = if (seg.seedIndex % 2 == 0) -1f else 1f
+                preparePropTransform(sideA * 9.5f, -0.02f, seg.z + 2.8f, (seg.seedIndex * 71) % 360f, 1.05f + (seg.seedIndex % 3) * 0.22f)
+                drawWithModel(boulderMesh)
+                if (seg.seedIndex % 3 == 0) {
+                    preparePropTransform(-sideA * 10.6f, -0.02f, seg.z + 15.2f, (seg.seedIndex * 113) % 360f, 1.25f)
+                    drawWithModel(boulderMesh)
+                }
+            }
+
+            bindPbrTextures(textures.barkAlbedo, textures.barkNormalRough)
+            GLES20.glUniform3fv(shader.uPrimaryColor, 1, mossLogRgb, 0)
+            GLES20.glUniform3fv(shader.uSecondaryColor, 1, mossCapRgb, 0)
+            for (seg in engine.roadSegments) {
+                if (seg.z > 112f || seg.seedIndex % 2 != 0) continue
+                val sideB = if (seg.seedIndex % 4 == 0) 1f else -1f
+                preparePropTransform(sideB * 10.9f, -0.02f, seg.z + 11.4f, (seg.seedIndex * 43) % 180f, 0.95f)
+                drawWithModel(fallenLogMesh)
+            }
+
             GLES20.glUniform1i(shader.uMode, 7)
             bindPbrTextures(textures.fernAlbedo, textures.foliageNormalRough)
             GLES20.glUniform3fv(shader.uSecondaryColor, 1, hexToRgb(theme.foliageSecondaryColor), 0)
@@ -415,9 +603,9 @@ class ForestGLRenderer(
             for (seg in engine.roadSegments) {
                 if (seg.z > 120f) continue
                 val sideA = if (seg.seedIndex % 2 == 0) -1f else 1f
-                preparePropTransform(sideA * 8.4f, 0f, seg.z + 4.5f, (seg.seedIndex * 53) % 360f, 1.25f)
+                preparePropTransform(sideA * 9.0f, 0f, seg.z + 4.5f, (seg.seedIndex * 53) % 360f, 1.22f)
                 drawWithModel(roadMeshes.fernPatch)
-                preparePropTransform(-sideA * 8.8f, 0f, seg.z + 13.5f, (seg.seedIndex * 97) % 360f, 1.15f)
+                preparePropTransform(-sideA * 9.8f, 0f, seg.z + 13.5f, (seg.seedIndex * 97) % 360f, 1.15f)
                 drawWithModel(roadMeshes.fernPatch)
             }
         }
@@ -843,10 +1031,7 @@ class ForestGLRenderer(
         val rimRgb = hexToRgb(theme.accentGlowColor)
 
         // 1. Playable lane obstacles: FULL_TRUNK (bollards or trees), LOW_LOG (jump!), HIGH_BRANCH (slide!)
-        val beaconPrimary = if (theme.sceneryKit == SceneryKit.NEON_CITY) rimRgb else floatArrayOf(0.92f, 0.56f, 0.16f)
-        val beaconTop = floatArrayOf(0.92f, 0.28f, 0.18f)
-        val mossLogRgb = floatArrayOf(0.38f, 0.28f, 0.18f)
-        val mossCapRgb = floatArrayOf(0.24f, 0.44f, 0.22f)
+        val beaconPrimary = if (theme.sceneryKit == SceneryKit.NEON_CITY) rimRgb else beaconDefaultRgb
 
         for (tree in engine.trees) {
             if (!tree.active || tree.isDecorativeBorder) continue
@@ -864,7 +1049,7 @@ class ForestGLRenderer(
                         roadMeshes.highBranchArch,
                         toWorldX(tree.x), 0f, tree.z, 0f, 1.0f,
                         mossLogRgb, mossCapRgb, rimRgb,
-                        floatArrayOf(0.98f, 0.80f, 0.24f), floatArrayOf(0.98f, 0.52f, 0.18f), 0.04f,
+                        branchGlowPrimary, branchGlowSecondary, 0.04f,
                         textures.barkAlbedo, textures.barkNormalRough, 0.88f
                     )
                 }
@@ -874,8 +1059,8 @@ class ForestGLRenderer(
                         drawLitTexturedProp(
                             roadMeshes.roadBarrier,
                             toWorldX(tree.x), 0f, tree.z, 0f, scale,
-                            floatArrayOf(0.36f, 0.35f, 0.33f), floatArrayOf(0.24f, 0.23f, 0.22f), rimRgb,
-                            beaconPrimary, beaconTop, 0.08f,
+                            barrierBodyRgb, barrierTrimRgb, rimRgb,
+                            beaconPrimary, beaconTopRgb, 0.08f,
                             textures.stoneCurbAlbedo, textures.stoneCurbNormalRough, 0.90f
                         )
                     }
@@ -883,9 +1068,16 @@ class ForestGLRenderer(
             }
         }
 
-        // 2. Botanical roadside & playable jungle trees (strictly >= 9.4m away from road so NEVER overlapping parked cars!)
+        // 2. Botanical roadside & playable jungle trees — exact canopy-radius clearance so foliage NEVER overlaps cars/houses!
         val drawDecorativeTrees = theme.sceneryKit != SceneryKit.UNDERGROUND_TUNNEL && theme.sceneryKit != SceneryKit.NEON_CITY
         if (!drawDecorativeTrees && theme.useRoadObstacles) return
+
+        val obstacleOuterX = when (theme.sceneryKit) {
+            SceneryKit.VILLAGE_LIFE -> 14.8f
+            SceneryKit.CITY_URBAN -> 14.0f
+            SceneryKit.INDUSTRIAL_ZONE -> 9.6f
+            else -> TreeGenerator.VEHICLE_OUTER_EDGE_X
+        }
 
         GLES20.glUniform1i(shader.uMode, 0)
         bindPbrTextures(textures.barkAlbedo, textures.barkNormalRough)
@@ -901,8 +1093,11 @@ class ForestGLRenderer(
             if (!tree.active) continue
             if (!tree.isDecorativeBorder && (theme.useRoadObstacles || tree.obstacleType != ObstacleType.FULL_TRUNK)) continue
             if (tree.isDecorativeBorder && !drawDecorativeTrees) continue
-            val renderX = if (tree.isDecorativeBorder && abs(tree.x) < 9.4f) {
-                if (tree.x < 0f) -9.8f else 9.8f
+            val renderX = if (tree.isDecorativeBorder) {
+                val safeMin = TreeGenerator.minBorderTrunkX(tree.variant, tree.widthScale, obstacleOuterX)
+                if (abs(tree.x) < safeMin) {
+                    if (tree.x < 0f) -safeMin else safeMin
+                } else tree.x
             } else tree.x
             setTreeTransform(renderX, tree.z, tree.rotationDeg, tree.swayPhase, tree.widthScale, tree.heightScale)
             drawWithModel(botanicalForVariant(tree.variant).barkMesh)
@@ -917,31 +1112,49 @@ class ForestGLRenderer(
             if (!tree.active) continue
             if (!tree.isDecorativeBorder && (theme.useRoadObstacles || tree.obstacleType != ObstacleType.FULL_TRUNK)) continue
             if (tree.isDecorativeBorder && !drawDecorativeTrees) continue
-            val renderX = if (tree.isDecorativeBorder && abs(tree.x) < 9.4f) {
-                if (tree.x < 0f) -9.8f else 9.8f
+            val renderX = if (tree.isDecorativeBorder) {
+                val safeMin = TreeGenerator.minBorderTrunkX(tree.variant, tree.widthScale, obstacleOuterX)
+                if (abs(tree.x) < safeMin) {
+                    if (tree.x < 0f) -safeMin else safeMin
+                } else tree.x
             } else tree.x
-            val foliageCol = if (tree.variant == TreeVariant.GNARLED_OAK || tree.variant == TreeVariant.TWIN_TRUNK) foliageSecRgb else foliageRgb
-            GLES20.glUniform3fv(shader.uSecondaryColor, 1, foliageCol, 0)
+            val baseFol = if (tree.variant == TreeVariant.GNARLED_OAK || tree.variant == TreeVariant.TWIN_TRUNK) foliageSecRgb else foliageRgb
+            // Organic per-tree foliage hue/brightness variation (zero allocation)
+            val vHue = 0.84f + 0.30f * (sin(tree.swayPhase * 3.7f) * 0.5f + 0.5f)
+            val vCool = 0.90f + 0.18f * (cos(tree.swayPhase * 2.3f) * 0.5f + 0.5f)
+            leafVarScratch[0] = (baseFol[0] * vHue * 0.96f).coerceIn(0.05f, 0.95f)
+            leafVarScratch[1] = (baseFol[1] * vHue * 1.04f).coerceIn(0.08f, 0.96f)
+            leafVarScratch[2] = (baseFol[2] * vCool).coerceIn(0.05f, 0.92f)
+            GLES20.glUniform3fv(shader.uSecondaryColor, 1, leafVarScratch, 0)
             setTreeTransform(renderX, tree.z, tree.rotationDeg, tree.swayPhase, tree.widthScale, tree.heightScale)
             drawWithModel(botanicalForVariant(tree.variant).canopyMesh)
         }
     }
 
     private fun renderCoins(theme: GameTheme) {
-        GLES20.glUniform1i(shader.uMode, 8)
-        GLES20.glUniform3f(shader.uPrimaryColor, 1.0f, 0.80f, 0.16f)
-        GLES20.glUniform3f(shader.uSecondaryColor, 1.0f, 0.94f, 0.45f)
+        // Real metallic gold PBR coin with beveled rim, recessed inner emblem & GGX specular reflection
+        GLES20.glUniform1i(shader.uMode, 0)
+        bindPbrTextures(textures.coinAlbedo, textures.coinNormalRough)
+        GLES20.glUniform3fv(shader.uPrimaryColor, 1, coinGoldPrimary, 0)
+        GLES20.glUniform3fv(shader.uSecondaryColor, 1, coinGoldSecondary, 0)
+        GLES20.glUniform3fv(shader.uRimColor, 1, coinRimGold, 0)
+        GLES20.glUniform1f(shader.uMetallic, 0.94f)
+        GLES20.glUniform1f(shader.uRoughnessScale, 0.24f)
+        GLES20.glUniform1f(shader.uWetness, 0.0f)
         GLES20.glUniform1f(shader.uAlpha, 1f)
 
         for (coin in engine.coins) {
             if (!coin.active || coin.collected || coin.z > 88f || coin.z < -2f) continue
-            val bob = sin(animTime * 4.8f + coin.spinPhase) * 0.08f
-            val spinDeg = (animTime * 190f + coin.spinPhase * 57f) % 360f
+            val bob = sin(animTime * 4.4f + coin.spinPhase) * 0.07f
+            val spinDeg = (animTime * 165f + coin.spinPhase * 57f) % 360f
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, toWorldX(coin.x), coin.y + bob, coin.z)
             Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, 9f, 1f, 0f, 0f)
             drawWithModel(roadMeshes.coinDisc)
         }
+        GLES20.glUniform1f(shader.uMetallic, 0.04f)
+        GLES20.glUniform1f(shader.uRoughnessScale, 1.0f)
     }
 
     private fun setTreeTransform(
@@ -980,9 +1193,6 @@ class ForestGLRenderer(
         val hoodieRgb = hexToRgb(cosmetic.cloakHex)
         val packRgb = hexToRgb(cosmetic.scarfHex)
         val rimRgb = hexToRgb(cosmetic.lanternHex)
-        val trouserRgb = floatArrayOf(0.14f, 0.15f, 0.17f)
-        val handSkinRgb = floatArrayOf(0.58f, 0.46f, 0.38f)
-        val shoeSoleRgb = floatArrayOf(0.46f, 0.44f, 0.42f)
 
         val pose = YoungRunnerKinematics.solve(
             runCycle = snap.runCycle,
@@ -990,14 +1200,17 @@ class ForestGLRenderer(
             deathProgress = snap.deathProgress,
             isJumping = snap.isJumping,
             isSliding = snap.isSliding,
-            slideProgress = snap.slideProgress
+            slideProgress = snap.slideProgress,
+            forwardSpeed = snap.forwardSpeed,
+            lateralVelocity = snap.lateralVelocity,
+            landingProgress = snap.landingProgress,
+            isIdle = snap.isIdle
         )
-        val leanZ = (snap.lateralVelocity * 1.4f).coerceIn(-14f, 14f)
+        val leanZ = pose.torsoBankDeg.coerceIn(-14f, 14f)
 
-        val baseMatrix = FloatArray(16)
-        Matrix.setIdentityM(baseMatrix, 0)
-        Matrix.translateM(baseMatrix, 0, toWorldX(snap.x), pose.hipY + snap.y, 0f)
-        Matrix.rotateM(baseMatrix, 0, leanZ, 0f, 0f, 1f)
+        Matrix.setIdentityM(runnerBaseMatrix, 0)
+        Matrix.translateM(runnerBaseMatrix, 0, toWorldX(snap.x), pose.hipY + snap.y, 0f)
+        Matrix.rotateM(runnerBaseMatrix, 0, leanZ, 0f, 0f, 1f)
 
         // Optional external rigged GLB if bundled later
         val glbChar = riggedWandererGlb
@@ -1005,71 +1218,70 @@ class ForestGLRenderer(
             GLES20.glUniform3fv(shader.uPrimaryColor, 1, hoodieRgb, 0)
             GLES20.glUniform3fv(shader.uSecondaryColor, 1, packRgb, 0)
             GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
-            System.arraycopy(baseMatrix, 0, modelMatrix, 0, 16)
+            System.arraycopy(runnerBaseMatrix, 0, modelMatrix, 0, 16)
             Matrix.translateM(modelMatrix, 0, 0f, -YoungRunnerKinematics.BASE_HIP_Y, 0f)
             Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
             GLES20.glUniformMatrix4fv(shader.uMVPMatrix, 1, false, mvpMatrix, 0)
             GLES20.glUniformMatrix4fv(shader.uModelMatrix, 1, false, modelMatrix, 0)
-            glbChar.updateAndDraw(shader, snap.runCycle * 0.14f, floatArrayOf(1f, 1f, 1f))
+            glbChar.updateAndDraw(shader, snap.runCycle * 0.14f, glbWhiteTint)
             return
         }
 
         bindPbrTextures(textures.fabricAlbedo, textures.fabricNormalRough)
 
-        val upperMatrix = FloatArray(16)
-        System.arraycopy(baseMatrix, 0, upperMatrix, 0, 16)
-        Matrix.rotateM(upperMatrix, 0, pose.torsoLeanDeg, 1f, 0f, 0f)
-        Matrix.rotateM(upperMatrix, 0, pose.torsoTwistDeg, 0f, 1f, 0f)
+        System.arraycopy(runnerBaseMatrix, 0, runnerUpperMatrix, 0, 16)
+        Matrix.rotateM(runnerUpperMatrix, 0, pose.torsoLeanDeg, 1f, 0f, 0f)
+        Matrix.rotateM(runnerUpperMatrix, 0, pose.torsoTwistDeg, 0f, 1f, 0f)
 
-        // 1. Hoodie Torso
+        // 1. Tailored Trail Jacket / Hoodie Torso with draped folded hood
         GLES20.glUniform3fv(shader.uPrimaryColor, 1, hoodieRgb, 0)
-        GLES20.glUniform3fv(shader.uSecondaryColor, 1, packRgb, 0)
+        GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
         GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
-        System.arraycopy(upperMatrix, 0, modelMatrix, 0, 16)
+        System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
         drawWithModel(runnerMeshes.torso)
 
-        // 2. Oversized draped hood (back facing camera)
-        System.arraycopy(upperMatrix, 0, modelMatrix, 0, 16)
+        // 2. Sculpted Human Neck, Head, Ears & Layered Hair (back facing camera)
+        System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
         Matrix.translateM(modelMatrix, 0, 0f, 0.47f, 0.01f)
         Matrix.rotateM(modelMatrix, 0, -pose.torsoTwistDeg * 0.55f, 0f, 1f, 0f)
         drawWithModel(runnerMeshes.hoodHead)
 
-        // 3. Contoured canvas backpack tightly anchored inside upperMatrix (consistent across all 5 characters!)
-        GLES20.glUniform1f(shader.uRoughnessScale, 0.96f)
+        // 3. Ergonomic Contoured Hiking Backpack tightly anchored inside upperMatrix
+        GLES20.glUniform1f(shader.uRoughnessScale, 0.94f)
         GLES20.glUniform3fv(shader.uPrimaryColor, 1, packRgb, 0)
-        GLES20.glUniform3fv(shader.uSecondaryColor, 1, hoodieRgb, 0)
-        System.arraycopy(upperMatrix, 0, modelMatrix, 0, 16)
-        Matrix.translateM(modelMatrix, 0, 0f, 0.25f + pose.packBobY, -0.125f)
+        GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
+        System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
+        Matrix.translateM(modelMatrix, 0, 0f, 0.238f + pose.packBobY, -0.118f)
         Matrix.rotateM(modelMatrix, 0, pose.packSwayDeg, 0f, 0f, 1f)
         drawWithModel(runnerMeshes.backpack)
 
         if (cosmetic.hasScarfAttachment) {
             GLES20.glUniform3fv(shader.uRimColor, 1, packRgb, 0)
-            System.arraycopy(upperMatrix, 0, modelMatrix, 0, 16)
-            val flutter = (4.5f + weatherMode.windStrength * 8.5f)
+            System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
+            val flutter = (4.0f + weatherMode.windStrength * 7.5f)
             Matrix.rotateM(modelMatrix, 0, sin(animTime * (11f + weatherMode.windStrength * 4f) + snap.runCycle) * flutter, 1f, 0f, 0f)
             drawWithModel(runnerMeshes.scarf)
             GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
         }
         if (cosmetic.hasShoulderCrest) {
-            GLES20.glUniform1f(shader.uMetallic, 0.35f)
-            System.arraycopy(upperMatrix, 0, modelMatrix, 0, 16)
+            GLES20.glUniform1f(shader.uMetallic, 0.45f)
+            System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
             drawWithModel(runnerMeshes.crest)
             GLES20.glUniform1f(shader.uMetallic, 0.04f)
         }
 
-        // 4. Articulated arms with smooth OVAL shoulder & elbow joints (ZERO gaps!)
-        GLES20.glUniform1f(shader.uRoughnessScale, 0.92f)
+        // 4. Articulated arms with smooth OVAL joints + sculpted wrist, palm, thumb & fingers
+        GLES20.glUniform1f(shader.uRoughnessScale, 0.90f)
         GLES20.glUniform3fv(shader.uPrimaryColor, 1, hoodieRgb, 0)
-        GLES20.glUniform3fv(shader.uSecondaryColor, 1, handSkinRgb, 0)
-        drawArm(upperMatrix, -0.210f, pose.rightShoulderDeg, pose.rightElbowDeg)
-        drawArm(upperMatrix, 0.210f, pose.leftShoulderDeg, pose.leftElbowDeg)
+        GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
+        drawArm(runnerUpperMatrix, -0.205f, pose.rightShoulderDeg, pose.rightElbowDeg)
+        drawArm(runnerUpperMatrix, 0.205f, pose.leftShoulderDeg, pose.leftElbowDeg)
 
-        // 5. Articulated legs with smooth OVAL hip & knee joints (ZERO gaps!)
+        // 5. Tapered athletic trousers + 100% lofted running sneakers with cushioned midsole & heel tab
         GLES20.glUniform3fv(shader.uPrimaryColor, 1, trouserRgb, 0)
         GLES20.glUniform3fv(shader.uSecondaryColor, 1, shoeSoleRgb, 0)
-        drawLeg(baseMatrix, -0.100f, pose.rightHipDeg, pose.rightKneeDeg)
-        drawLeg(baseMatrix, 0.100f, pose.leftHipDeg, pose.leftKneeDeg)
+        drawLeg(runnerBaseMatrix, -0.098f, pose.rightHipDeg, pose.rightKneeDeg)
+        drawLeg(runnerBaseMatrix, 0.098f, pose.leftHipDeg, pose.leftKneeDeg)
     }
 
     private fun drawJointOval(parentMatrix: FloatArray, ox: Float, oy: Float, oz: Float, rx: Float, ry: Float, rz: Float) {
@@ -1083,40 +1295,44 @@ class ForestGLRenderer(
         // Human-shaped oval shoulder joint bridging torso & upper arm seamlessly
         drawJointOval(upperMatrix, xOffset, 0.39f, 0f, 0.072f, 0.070f, 0.068f)
 
-        val shoulder = FloatArray(16)
-        System.arraycopy(upperMatrix, 0, shoulder, 0, 16)
-        Matrix.translateM(shoulder, 0, xOffset, 0.39f, 0f)
-        Matrix.rotateM(shoulder, 0, shoulderDeg, 1f, 0f, 0f)
-        System.arraycopy(shoulder, 0, modelMatrix, 0, 16)
+        System.arraycopy(upperMatrix, 0, armShoulderMatrix, 0, 16)
+        Matrix.translateM(armShoulderMatrix, 0, xOffset, 0.39f, 0f)
+        Matrix.rotateM(armShoulderMatrix, 0, shoulderDeg, 1f, 0f, 0f)
+        System.arraycopy(armShoulderMatrix, 0, modelMatrix, 0, 16)
         drawWithModel(runnerMeshes.upperArm)
 
         // Human-shaped oval elbow joint preventing seam cracks at sharp arm bends
-        drawJointOval(shoulder, 0f, -0.19f, 0f, 0.056f, 0.058f, 0.056f)
+        drawJointOval(armShoulderMatrix, 0f, -0.19f, 0f, 0.056f, 0.058f, 0.056f)
 
-        System.arraycopy(shoulder, 0, modelMatrix, 0, 16)
-        Matrix.translateM(modelMatrix, 0, 0f, -0.19f, 0f)
-        Matrix.rotateM(modelMatrix, 0, elbowDeg, 1f, 0f, 0f)
+        Matrix.translateM(armShoulderMatrix, 0, 0f, -0.19f, 0f)
+        Matrix.rotateM(armShoulderMatrix, 0, elbowDeg, 1f, 0f, 0f)
+        System.arraycopy(armShoulderMatrix, 0, modelMatrix, 0, 16)
         drawWithModel(runnerMeshes.forearmHand)
+
+        // Smooth oval wrist joint anchoring hoodie cuff naturally into hand
+        drawJointOval(armShoulderMatrix, 0f, -0.205f, 0.002f, 0.032f, 0.030f, 0.028f)
     }
 
     private fun drawLeg(baseMatrix: FloatArray, xOffset: Float, hipDeg: Float, kneeDeg: Float) {
         // Human-shaped oval hip joint connecting pelvis & thigh seamlessly
         drawJointOval(baseMatrix, xOffset, 0.0f, 0f, 0.082f, 0.080f, 0.080f)
 
-        val hip = FloatArray(16)
-        System.arraycopy(baseMatrix, 0, hip, 0, 16)
-        Matrix.translateM(hip, 0, xOffset, 0.0f, 0f)
-        Matrix.rotateM(hip, 0, hipDeg, 1f, 0f, 0f)
-        System.arraycopy(hip, 0, modelMatrix, 0, 16)
+        System.arraycopy(baseMatrix, 0, legHipMatrix, 0, 16)
+        Matrix.translateM(legHipMatrix, 0, xOffset, 0.0f, 0f)
+        Matrix.rotateM(legHipMatrix, 0, hipDeg, 1f, 0f, 0f)
+        System.arraycopy(legHipMatrix, 0, modelMatrix, 0, 16)
         drawWithModel(runnerMeshes.thigh)
 
         // Human-shaped oval knee joint eliminating gaps on deep strides/slides/jumps
-        drawJointOval(hip, 0f, -YoungRunnerKinematics.THIGH_LEN, 0f, 0.055f, 0.058f, 0.058f)
+        drawJointOval(legHipMatrix, 0f, -YoungRunnerKinematics.THIGH_LEN, 0f, 0.055f, 0.058f, 0.058f)
 
-        System.arraycopy(hip, 0, modelMatrix, 0, 16)
-        Matrix.translateM(modelMatrix, 0, 0f, -YoungRunnerKinematics.THIGH_LEN, 0f)
-        Matrix.rotateM(modelMatrix, 0, kneeDeg, 1f, 0f, 0f)
+        Matrix.translateM(legHipMatrix, 0, 0f, -YoungRunnerKinematics.THIGH_LEN, 0f)
+        Matrix.rotateM(legHipMatrix, 0, kneeDeg, 1f, 0f, 0f)
+        System.arraycopy(legHipMatrix, 0, modelMatrix, 0, 16)
         drawWithModel(runnerMeshes.shinShoe)
+
+        // Smooth oval ankle joint connecting trouser cuff seamlessly into running shoe
+        drawJointOval(legHipMatrix, 0f, -YoungRunnerKinematics.SHIN_LEN + 0.025f, 0.006f, 0.038f, 0.036f, 0.042f)
     }
 
     private fun renderRunnerEffects(
@@ -1160,55 +1376,73 @@ class ForestGLRenderer(
         }
     }
 
-    private fun renderParticles(theme: GameTheme, weather: WeatherMode) {
+    private fun renderCoinBursts() {
+        GLES20.glUniform1i(shader.uMode, 4)
+        GLES20.glUniform3fv(shader.uPrimaryColor, 1, coinRimGold, 0)
+        for (b in engine.coinBursts) {
+            if (!b.active) continue
+            val life = (1f - b.age / b.maxAge).coerceIn(0f, 1f)
+            GLES20.glUniform1f(shader.uAlpha, life * 0.88f)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, toWorldX(b.x), b.y, b.z)
+            val s = b.size * (0.65f + (1f - life) * 0.75f)
+            Matrix.scaleM(modelMatrix, 0, s, s, 1f)
+            drawWithModel(verticalQuad)
+        }
+    }
+
+    private fun renderParticles(theme: GameTheme, weather: WeatherMode, nightFactor: Float) {
         GLES20.glUniform1i(shader.uMode, 4)
         when (weather) {
             WeatherMode.RAIN -> {
-                GLES20.glUniform3f(shader.uPrimaryColor, 0.72f, 0.84f, 0.96f)
+                val brightness = 0.72f - nightFactor * 0.18f
+                GLES20.glUniform3f(shader.uPrimaryColor, brightness * 0.86f, brightness * 0.96f, brightness * 1.12f)
                 for (p in engine.particles) {
                     if (!p.active) continue
-                    GLES20.glUniform1f(shader.uAlpha, (p.alpha * 0.62f).coerceAtMost(0.55f))
+                    GLES20.glUniform1f(shader.uAlpha, (p.alpha * 0.56f).coerceAtMost(0.48f))
                     Matrix.setIdentityM(modelMatrix, 0)
                     Matrix.translateM(modelMatrix, 0, p.x, p.y, p.z)
                     Matrix.rotateM(modelMatrix, 0, -10f, 0f, 0f, 1f)
-                    Matrix.scaleM(modelMatrix, 0, 0.032f, 0.82f, 1f)
+                    Matrix.scaleM(modelMatrix, 0, 0.028f, 0.84f, 1f)
                     drawWithModel(verticalQuad)
                 }
             }
             WeatherMode.SNOW -> {
-                GLES20.glUniform3f(shader.uPrimaryColor, 0.96f, 0.98f, 1.0f)
+                // Crisp, moderate cool winter snowflakes — NEVER whitewashing the scene!
+                val lum = 0.76f - nightFactor * 0.16f
+                GLES20.glUniform3f(shader.uPrimaryColor, lum * 0.90f, lum * 0.95f, lum * 1.04f)
                 for (p in engine.particles) {
                     if (!p.active) continue
-                    GLES20.glUniform1f(shader.uAlpha, (p.alpha * 0.82f).coerceAtMost(0.75f))
+                    GLES20.glUniform1f(shader.uAlpha, (p.alpha * 0.58f).coerceAtMost(0.52f))
                     Matrix.setIdentityM(modelMatrix, 0)
                     Matrix.translateM(modelMatrix, 0, p.x, p.y, p.z)
-                    val s = (p.size * 1.6f).coerceIn(0.10f, 0.24f)
+                    val s = (p.size * 1.15f).coerceIn(0.065f, 0.145f)
                     Matrix.scaleM(modelMatrix, 0, s, s, 1f)
                     drawWithModel(verticalQuad)
                 }
             }
             WeatherMode.WIND -> {
-                GLES20.glUniform3f(shader.uPrimaryColor, 0.36f, 0.70f, 0.34f)
+                GLES20.glUniform3f(shader.uPrimaryColor, 0.34f, 0.66f, 0.32f)
                 for (p in engine.particles) {
                     if (!p.active) continue
-                    GLES20.glUniform1f(shader.uAlpha, (p.alpha * 0.76f).coerceAtMost(0.68f))
+                    GLES20.glUniform1f(shader.uAlpha, (p.alpha * 0.72f).coerceAtMost(0.62f))
                     Matrix.setIdentityM(modelMatrix, 0)
                     Matrix.translateM(modelMatrix, 0, p.x, p.y, p.z)
                     Matrix.rotateM(modelMatrix, 0, p.phase * 110f, 0f, 0f, 1f)
-                    Matrix.scaleM(modelMatrix, 0, 0.26f, 0.09f, 1f)
+                    Matrix.scaleM(modelMatrix, 0, 0.24f, 0.085f, 1f)
                     drawWithModel(verticalQuad)
                 }
             }
             WeatherMode.SUNNY -> {
                 GLES20.glUniform3fv(shader.uPrimaryColor, 1, hexToRgb(theme.particleColor), 0)
-                val alphaScale = 0.26f + smoothDifficulty * 0.08f
+                val alphaScale = 0.22f + smoothDifficulty * 0.06f
                 for (p in engine.particles) {
                     if (!p.active) continue
-                    GLES20.glUniform1f(shader.uAlpha, (p.alpha * alphaScale).coerceAtMost(0.28f))
+                    GLES20.glUniform1f(shader.uAlpha, (p.alpha * alphaScale).coerceAtMost(0.24f))
                     Matrix.setIdentityM(modelMatrix, 0)
                     Matrix.translateM(modelMatrix, 0, p.x, p.y, p.z)
                     Matrix.rotateM(modelMatrix, 0, p.phase * 40f, 0f, 0f, 1f)
-                    val s = p.size * 0.65f
+                    val s = p.size * 0.58f
                     Matrix.scaleM(modelMatrix, 0, s, s, 1f)
                     drawWithModel(verticalQuad)
                 }
@@ -1224,11 +1458,15 @@ class ForestGLRenderer(
     }
 
     private fun hexToRgb(colorHex: Long): FloatArray {
+        val cached = rgbCache[colorHex]
+        if (cached != null) return cached
         val c = colorHex.toInt()
-        return floatArrayOf(
+        val arr = floatArrayOf(
             Color.red(c) / 255f,
             Color.green(c) / 255f,
             Color.blue(c) / 255f
         )
+        rgbCache[colorHex] = arr
+        return arr
     }
 }

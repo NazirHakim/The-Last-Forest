@@ -22,6 +22,7 @@ import com.example.game.model.GameTheme
 import com.example.game.model.GraphicsQuality
 import com.example.game.model.RunEndSummary
 import com.example.game.model.RunnerEffect
+import com.example.game.model.TimeOfDayMode
 import com.example.game.model.WeatherMode
 import com.example.game.renderer.ForestGLRenderer
 import com.example.game.review.PlayReviewHelper
@@ -237,6 +238,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         val effect = RunnerEffect.fromId(profile.selectedEffectId)
         val quality = GraphicsQuality.fromId(profile.graphicsQualityId)
         val weather = WeatherMode.fromId(profile.weatherModeId)
+        val timeOfDay = TimeOfDayMode.fromId(profile.timeOfDayModeId)
         val audioMode = AudioMode.fromId(profile.audioModeId)
         val requestedMode = ControlMode.fromId(profile.controlModeId)
         val effectiveMode = if (requestedMode == ControlMode.GYROSCOPE && !gyroController.isSensorAvailable) {
@@ -250,6 +252,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         glRenderer.activeEffect = effect
         glRenderer.graphicsQuality = quality
         glRenderer.weatherMode = weather
+        glRenderer.timeOfDayMode = timeOfDay
 
         gameEngine.controlMode = effectiveMode
         gameEngine.weatherMode = weather
@@ -444,6 +447,19 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         val entries = WeatherMode.entries
         val next = entries[(entries.indexOf(current) + 1) % entries.size]
         setWeatherMode(next)
+    }
+
+    fun setTimeOfDayMode(mode: TimeOfDayMode) {
+        audioEngine.playUiClick()
+        glRenderer.timeOfDayMode = mode
+        viewModelScope.launch { repository.updateTimeOfDayMode(mode) }
+    }
+
+    fun cycleTimeOfDayMode() {
+        val current = TimeOfDayMode.fromId(profileState.value.timeOfDayModeId)
+        val entries = TimeOfDayMode.entries
+        val next = entries[(entries.indexOf(current) + 1) % entries.size]
+        setTimeOfDayMode(next)
     }
 
     fun setAudioMode(mode: AudioMode) {

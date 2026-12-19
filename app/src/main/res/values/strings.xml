@@ -25,6 +25,7 @@
     <string name="game_over_survival_time">Survival Time</string>
     <string name="settings_title">Settings</string>
     <string name="settings_section_weather">Weather</string>
+    <string name="settings_section_lighting">Lighting (Day / Night)</string>
     <string name="settings_section_audio">Audio</string>
     <string name="settings_section_controls">Controls</string>
     <string name="settings_section_graphics">Graphics</string>
@@ -49,5 +50,5 @@
     <string name="settings_privacy_title">Privacy &amp; Offline Guarantee</string>
     <string name="settings_privacy_body">The Last Forest operates 100% offline. Your player name, scores, coins, run history, weather and audio preferences are stored strictly on your device. No accounts, advertisements, trackers, or cloud uploads are used.</string>
     <string name="settings_credits_title">Asset Credits &amp; Licenses</string>
-    <string name="settings_credits_body">3D Models &amp; Textures:\n• Character anatomy, articulated joints, backpack, vehicles, terrain, ferns, logs, vines &amp; coins are procedurally generated in Kotlin / OpenGL ES 2.0 by this app.\n• Optional external rigged .glb models are supported via assets/models/ (none currently bundled).\n• Bundled environment preview artwork is original artwork generated for this project.\n\nAudio:\n• Adventure soundtrack, Relax ambient harp/pads, Sunny/Rain/Snow/Wind soundscapes &amp; all SFX are synthesized live in real time by ProceduralAudioEngine (zero copyrighted audio files).\n\nTypography (SIL Open Font License 1.1):\n• Cinzel, Plus Jakarta Sans &amp; JetBrains Mono (Google Fonts, bundled locally).\n\nIcons:\n• Material Icons (Apache License 2.0).</string>
+    <string name="settings_credits_body">3D Models &amp; Textures:\n• Sculpted human runner anatomy, layered hair, folded trail hood, articulated hands, ergonomic backpack, running shoes, foliage variations, vehicles, terrain, logs, vines &amp; beveled milled gold coins are original procedural Kotlin / OpenGL ES 2.0 assets created by this app.\n• Procedural PBR textures (cotton twill/heather fabric micro-weave, bark, stone, asphalt, embossed pine-crest gold coin albedo &amp; height-derived normal/roughness maps) are synthesized offline at startup.\n• Independent Day/Night lighting and Sunny/Rain/Snow/Wind weather shaders are custom GLES 2.0 Cook-Torrance PBR shaders.\n• Optional external rigged .glb models are supported via assets/models/ (none currently bundled).\n• Bundled environment preview artwork is original artwork generated for this project.\n\nAudio:\n• Adventure soundtrack, Relax ambient harp/pads, Sunny/Rain/Snow/Wind soundscapes &amp; all SFX are synthesized live in real time by ProceduralAudioEngine (zero copyrighted audio files).\n\nTypography (SIL Open Font License 1.1):\n• Cinzel, Plus Jakarta Sans &amp; JetBrains Mono (Google Fonts, bundled locally).\n\nIcons:\n• Material Icons (Apache License 2.0).</string>
 </resources>

@@ -8,6 +8,7 @@ import com.example.game.model.ControlMode
 import com.example.game.model.GameTheme
 import com.example.game.model.GraphicsQuality
 import com.example.game.model.RunnerEffect
+import com.example.game.model.TimeOfDayMode
 import com.example.game.model.WeatherMode
 
 @Entity(tableName = "player_profile")
@@ -39,7 +40,8 @@ data class PlayerProfileEntity(
     val selectedEffectId: String = RunnerEffect.NONE.id,
     val weatherModeId: String = WeatherMode.SUNNY.id,
     val audioModeId: String = AudioMode.ADVENTURE.id,
-    val totalCoins: Int = 0
+    val totalCoins: Int = 0,
+    val timeOfDayModeId: String = TimeOfDayMode.AUTO.id
 )
 
 @Entity(tableName = "run_history")

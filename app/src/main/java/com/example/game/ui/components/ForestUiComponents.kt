@@ -97,6 +97,64 @@ fun LastForestEmblem(
 }
 
 @Composable
+fun MetallicGoldCoinIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val d = this.size.minDimension
+        val r = d * 0.5f
+        val center = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+
+        // Outer beveled milled gold rim
+        drawCircle(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFFFE57F), Color(0xFFD99E1F), Color(0xFF8C5B0C)),
+                start = Offset(center.x - r, center.y - r),
+                end = Offset(center.x + r, center.y + r)
+            ),
+            radius = r,
+            center = center
+        )
+        // Recessed antique-gold inner face
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFF5C84A), Color(0xFFB87F18)),
+                center = Offset(center.x - r * 0.18f, center.y - r * 0.20f),
+                radius = r * 0.85f
+            ),
+            radius = r * 0.78f,
+            center = center
+        )
+        // Crisp inner collar highlight ring
+        drawCircle(
+            color = Color(0xFFFFF3B0).copy(alpha = 0.72f),
+            radius = r * 0.72f,
+            center = center,
+            style = Stroke(width = (d * 0.06f).coerceAtLeast(1f))
+        )
+        // Embossed stylized pine emblem
+        val pine = Path().apply {
+            moveTo(center.x, center.y - r * 0.44f)
+            lineTo(center.x - r * 0.28f, center.y + r * 0.02f)
+            lineTo(center.x - r * 0.12f, center.y + r * 0.02f)
+            lineTo(center.x - r * 0.34f, center.y + r * 0.34f)
+            lineTo(center.x + r * 0.34f, center.y + r * 0.34f)
+            lineTo(center.x + r * 0.12f, center.y + r * 0.02f)
+            lineTo(center.x + r * 0.28f, center.y + r * 0.02f)
+            close()
+        }
+        drawPath(pine, color = Color(0xFFFFE082))
+        // Subtle specular sheen
+        drawCircle(
+            color = Color.White.copy(alpha = 0.42f),
+            radius = r * 0.14f,
+            center = Offset(center.x - r * 0.30f, center.y - r * 0.30f)
+        )
+    }
+}
+
+@Composable
 fun ControlIllustration(
     isGyro: Boolean,
     accent: Color,
@@ -204,43 +262,120 @@ fun WandererLevelPreview(
             drawPath(scarf, color = pack)
         }
 
-        // Adult human runner silhouette from behind (anatomical shoulders, tapered waist, legs)
-        val runner = Path().apply {
-            moveTo(w * 0.44f, h * 0.14f)
-            quadraticTo(w * 0.50f, h * 0.10f, w * 0.56f, h * 0.14f)
-            quadraticTo(w * 0.60f, h * 0.22f, w * 0.57f, h * 0.30f)
-            lineTo(w * 0.70f, h * 0.35f)
-            lineTo(w * 0.68f, h * 0.56f)
-            lineTo(w * 0.60f, h * 0.64f)
-            lineTo(w * 0.64f, h * 0.88f)
-            lineTo(w * 0.54f, h * 0.88f)
-            lineTo(w * 0.50f, h * 0.66f)
-            lineTo(w * 0.46f, h * 0.66f)
-            lineTo(w * 0.42f, h * 0.88f)
-            lineTo(w * 0.33f, h * 0.88f)
-            lineTo(w * 0.38f, h * 0.64f)
-            lineTo(w * 0.31f, h * 0.55f)
-            lineTo(w * 0.30f, h * 0.35f)
-            lineTo(w * 0.43f, h * 0.30f)
-            quadraticTo(w * 0.40f, h * 0.22f, w * 0.44f, h * 0.14f)
+        // Legs & lofted trail running shoes
+        val trousers = Path().apply {
+            moveTo(w * 0.40f, h * 0.58f)
+            lineTo(w * 0.60f, h * 0.58f)
+            lineTo(w * 0.63f, h * 0.84f)
+            lineTo(w * 0.54f, h * 0.84f)
+            lineTo(w * 0.50f, h * 0.65f)
+            lineTo(w * 0.46f, h * 0.65f)
+            lineTo(w * 0.42f, h * 0.84f)
+            lineTo(w * 0.35f, h * 0.84f)
             close()
         }
-        drawPath(runner, color = jacket)
-
-        // Trail backpack silhouette
+        drawPath(trousers, color = Color(0xFF262A30))
         drawRoundRect(
-            color = pack,
-            topLeft = Offset(w * 0.39f, h * 0.36f),
-            size = Size(w * 0.22f, h * 0.24f),
-            cornerRadius = CornerRadius(7f, 7f)
+            color = Color(0xFF9C988E),
+            topLeft = Offset(w * 0.33f, h * 0.83f),
+            size = Size(w * 0.11f, h * 0.07f),
+            cornerRadius = CornerRadius(5f, 5f)
+        )
+        drawRoundRect(
+            color = Color(0xFF9C988E),
+            topLeft = Offset(w * 0.53f, h * 0.83f),
+            size = Size(w * 0.12f, h * 0.07f),
+            cornerRadius = CornerRadius(5f, 5f)
         )
 
-        if (cosmetic.hasShoulderCrest) {
-            drawCircle(color = aura, radius = w * 0.045f, center = Offset(w * 0.33f, h * 0.36f))
-            drawCircle(color = aura, radius = w * 0.045f, center = Offset(w * 0.67f, h * 0.36f))
+        // Tailored jacket torso & contoured sleeves
+        val torso = Path().apply {
+            moveTo(w * 0.43f, h * 0.30f)
+            lineTo(w * 0.57f, h * 0.30f)
+            quadraticTo(w * 0.69f, h * 0.32f, w * 0.71f, h * 0.44f)
+            lineTo(w * 0.68f, h * 0.57f)
+            lineTo(w * 0.62f, h * 0.56f)
+            lineTo(w * 0.62f, h * 0.42f)
+            lineTo(w * 0.60f, h * 0.61f)
+            lineTo(w * 0.40f, h * 0.61f)
+            lineTo(w * 0.38f, h * 0.42f)
+            lineTo(w * 0.37f, h * 0.56f)
+            lineTo(w * 0.31f, h * 0.57f)
+            lineTo(w * 0.29f, h * 0.44f)
+            quadraticTo(w * 0.31f, h * 0.32f, w * 0.43f, h * 0.30f)
+            close()
         }
+        drawPath(torso, color = jacket)
+        drawPath(torso, color = aura.copy(alpha = 0.42f), style = Stroke(width = 1.2f))
 
-        drawPath(runner, color = aura.copy(alpha = 0.50f), style = Stroke(width = 1.4f))
+        // Visible hands & wrists
+        drawCircle(color = Color(0xFFD2A384), radius = w * 0.032f, center = Offset(w * 0.335f, h * 0.585f))
+        drawCircle(color = Color(0xFFD2A384), radius = w * 0.032f, center = Offset(w * 0.655f, h * 0.585f))
+
+        // Visible neck, ears, head & sculpted layered hair
+        drawRoundRect(
+            color = Color(0xFFC8997B),
+            topLeft = Offset(w * 0.46f, h * 0.255f),
+            size = Size(w * 0.08f, h * 0.055f),
+            cornerRadius = CornerRadius(4f, 4f)
+        )
+        drawCircle(color = Color(0xFFC8997B), radius = w * 0.022f, center = Offset(w * 0.405f, h * 0.20f))
+        drawCircle(color = Color(0xFFC8997B), radius = w * 0.022f, center = Offset(w * 0.595f, h * 0.20f))
+        drawCircle(color = Color(0xFFD2A384), radius = w * 0.088f, center = Offset(w * 0.50f, h * 0.195f))
+
+        val hair = Path().apply {
+            moveTo(w * 0.412f, h * 0.21f)
+            quadraticTo(w * 0.405f, h * 0.09f, w * 0.50f, h * 0.085f)
+            quadraticTo(w * 0.595f, h * 0.09f, w * 0.588f, h * 0.21f)
+            quadraticTo(w * 0.55f, h * 0.245f, w * 0.50f, h * 0.252f)
+            quadraticTo(w * 0.45f, h * 0.245f, w * 0.412f, h * 0.21f)
+            close()
+        }
+        drawPath(hair, color = Color(0xFF28201B))
+
+        // Draped folded-back trail hood at collar
+        val hoodCollar = Path().apply {
+            moveTo(w * 0.41f, h * 0.305f)
+            quadraticTo(w * 0.50f, h * 0.27f, w * 0.59f, h * 0.305f)
+            quadraticTo(w * 0.56f, h * 0.355f, w * 0.50f, h * 0.358f)
+            quadraticTo(w * 0.44f, h * 0.355f, w * 0.41f, h * 0.305f)
+            close()
+        }
+        drawPath(hoodCollar, color = jacket.copy(alpha = 0.92f))
+        drawPath(hoodCollar, color = Color.White.copy(alpha = 0.22f), style = Stroke(width = 1.0f))
+
+        // Ergonomic trail backpack with storm flap, twin straps & brass buckles
+        drawRoundRect(
+            color = pack,
+            topLeft = Offset(w * 0.385f, h * 0.365f),
+            size = Size(w * 0.23f, h * 0.22f),
+            cornerRadius = CornerRadius(7f, 7f)
+        )
+        drawRoundRect(
+            color = pack.copy(alpha = 0.85f),
+            topLeft = Offset(w * 0.39f, h * 0.345f),
+            size = Size(w * 0.22f, h * 0.085f),
+            cornerRadius = CornerRadius(6f, 6f)
+        )
+        drawLine(
+            color = Color(0xFF3E2D20),
+            start = Offset(w * 0.44f, h * 0.365f),
+            end = Offset(w * 0.44f, h * 0.55f),
+            strokeWidth = 1.8f
+        )
+        drawLine(
+            color = Color(0xFF3E2D20),
+            start = Offset(w * 0.56f, h * 0.365f),
+            end = Offset(w * 0.56f, h * 0.55f),
+            strokeWidth = 1.8f
+        )
+        drawCircle(color = Color(0xFFEBC358), radius = w * 0.017f, center = Offset(w * 0.44f, h * 0.465f))
+        drawCircle(color = Color(0xFFEBC358), radius = w * 0.017f, center = Offset(w * 0.56f, h * 0.465f))
+
+        if (cosmetic.hasShoulderCrest) {
+            drawCircle(color = aura, radius = w * 0.042f, center = Offset(w * 0.33f, h * 0.345f))
+            drawCircle(color = aura, radius = w * 0.042f, center = Offset(w * 0.67f, h * 0.345f))
+        }
     }
 }
 

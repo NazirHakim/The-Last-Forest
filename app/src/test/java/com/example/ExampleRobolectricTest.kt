@@ -103,8 +103,46 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("home_points_pill").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_coins_pill").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_weather_chip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_lighting_chip").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_audio_mode_chip").assertIsDisplayed()
         composeTestRule.onNodeWithText("1450 pts").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h412dp-land")
+    fun `settings screen displays independent Day and Night lighting chips and updates mode`() {
+        var selectedLighting: com.example.game.model.TimeOfDayMode? = null
+        composeTestRule.setContent {
+            LastForestTheme {
+                com.example.game.ui.screens.SettingsScreen(
+                    profile = PlayerProfileEntity(timeOfDayModeId = com.example.game.model.TimeOfDayMode.AUTO.id),
+                    isGyroAvailable = true,
+                    liveGyroTilt = 0f,
+                    calibrationBanner = null,
+                    onTimeOfDayModeChange = { selectedLighting = it },
+                    onMusicEnabledChange = {},
+                    onSfxEnabledChange = {},
+                    onMusicVolumeChange = {},
+                    onSfxVolumeChange = {},
+                    onControlModeChange = {},
+                    onGyroSensitivityChange = {},
+                    onRecalibrateGyro = {},
+                    onGraphicsQualityChange = {},
+                    onOpenThemes = {},
+                    onOpenHistory = {},
+                    onUpdatePlayerName = {},
+                    onResetProgress = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("lighting_chip_auto").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lighting_chip_day").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lighting_chip_night").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lighting_chip_night").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(com.example.game.model.TimeOfDayMode.NIGHT, selectedLighting)
     }
 
     @Test
@@ -433,7 +471,11 @@ class ExampleRobolectricTest {
         helper.close()
 
         val migratedDb = Room.databaseBuilder(context, LastForestDatabase::class.java, dbName)
-            .addMigrations(LastForestDatabase.MIGRATION_1_2, LastForestDatabase.MIGRATION_2_3)
+            .addMigrations(
+                LastForestDatabase.MIGRATION_1_2,
+                LastForestDatabase.MIGRATION_2_3,
+                LastForestDatabase.MIGRATION_3_4
+            )
             .allowMainThreadQueries()
             .build()
         try {
@@ -443,6 +485,7 @@ class ExampleRobolectricTest {
             assertEquals(1350, profile.totalTreesPassed)
             assertEquals(1350, profile.forestPoints)
             assertEquals("sunny", profile.weatherModeId)
+            assertEquals("auto", profile.timeOfDayModeId)
             assertEquals("adventure", profile.audioModeId)
             assertEquals(0, profile.totalCoins)
             assertTrue(profile.unlockedThemesCsv.contains("green_daylight"))

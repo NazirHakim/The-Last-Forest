@@ -40,6 +40,8 @@ data class PbrTextureSet(
     val stoneCurbNormalRough: Int,
     val paintedMetalAlbedo: Int,
     val paintedMetalNormalRough: Int,
+    val coinAlbedo: Int,
+    val coinNormalRough: Int,
     val whiteDefault: Int,
     val flatNormalDefault: Int
 )
@@ -109,6 +111,11 @@ object PbrTextureFactory {
         val paintedMetalAlbedo = uploadBitmap(metalBmp, repeat = true)
         val paintedMetalNormalRough = buildNormalRoughTexture(metalBmp, strength = 1.1f, baseRough = 0.44f, roughVariance = 0.14f, repeat = true)
 
+        val coinAlbedoBmp = synthesizeGoldCoinAlbedo(256)
+        val coinHeightBmp = synthesizeGoldCoinHeight(256)
+        val coinAlbedo = uploadBitmap(coinAlbedoBmp, repeat = false)
+        val coinNormalRough = buildNormalRoughTexture(coinHeightBmp, strength = 3.2f, baseRough = 0.28f, roughVariance = 0.22f, repeat = false)
+
         barkBmp.recycle()
         floorBmp.recycle()
         roadBmp.recycle()
@@ -123,6 +130,8 @@ object PbrTextureFactory {
         woodBmp.recycle()
         stoneBmp.recycle()
         metalBmp.recycle()
+        coinAlbedoBmp.recycle()
+        coinHeightBmp.recycle()
 
         return PbrTextureSet(
             barkAlbedo = barkAlbedo,
@@ -148,6 +157,8 @@ object PbrTextureFactory {
             stoneCurbNormalRough = stoneCurbNormalRough,
             paintedMetalAlbedo = paintedMetalAlbedo,
             paintedMetalNormalRough = paintedMetalNormalRough,
+            coinAlbedo = coinAlbedo,
+            coinNormalRough = coinNormalRough,
             whiteDefault = whiteDefault,
             flatNormalDefault = flatNormalDefault
         )
@@ -382,11 +393,103 @@ object PbrTextureFactory {
             for (x in 0 until size) {
                 val u = x.toFloat() / size
                 val v = y.toFloat() / size
-                val weave = 0.90f + 0.08f * sin(x * 1.57f) * cos(y * 1.57f)
-                val fuzz = tileFbm(u, v, 8)
-                val crease = 1.0f - 0.14f * abs(sin((u * 2.0f + v * 3.0f) * Math.PI)).toFloat()
-                val lum = (196f * weave * crease * (0.86f + fuzz * 0.24f)).toInt().coerceIn(120, 224)
+                // Fine diagonal twill weave + organic technical heather fiber variation
+                val twill = 0.91f + 0.06f * sin((x * 1.45f + y * 1.45f))
+                val cross = 0.97f + 0.03f * cos((x * 2.1f - y * 1.8f))
+                val fuzz = tileFbm(u, v, 10)
+                val micro = hash2(x, y)
+                val seam = if (abs(u - 0.5f) < 0.008f) 0.78f else 1.0f
+                val lum = (198f * twill * cross * seam * (0.84f + fuzz * 0.22f) * (0.94f + micro * 0.10f))
+                    .toInt().coerceIn(112, 228)
                 pixels[y * size + x] = Color.argb(255, lum, lum, lum)
+            }
+        }
+        return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+    }
+
+    /**
+     * Original procedural gold coin relief heightfield (0 = recessed field, 1 = raised rim & pine emblem).
+     */
+    private fun evalCoinRelief(dx: Float, dy: Float): Float {
+        val r = sqrt(dx * dx + dy * dy)
+        if (r > 1.0f) return 0.55f
+        val angle = kotlin.math.atan2(dy.toDouble(), dx.toDouble()).toFloat()
+
+        // Outer beveled milled rim + fine concentric inner collar ring
+        val outerRim = if (r > 0.80f) {
+            val reeded = 0.90f + 0.10f * sin(angle * 48f)
+            val bevel = 1.0f - abs((r - 0.89f) / 0.11f).coerceIn(0f, 1f) * 0.35f
+            (bevel * reeded).coerceIn(0f, 1f)
+        } else if (r in 0.70f..0.77f) {
+            0.78f - abs((r - 0.735f) / 0.035f) * 0.26f
+        } else {
+            0.26f
+        }
+
+        // Subtle laurel / notched compass ticks around inner bezel
+        val tickMask = if (r in 0.62f..0.68f) {
+            val t = abs(sin(angle * 12f))
+            if (t > 0.84f) 0.64f else 0.26f
+        } else 0.26f
+
+        // Original stylized evergreen conifer / forest crest centered inside coin face
+        // (y points down in bitmap, so -dy is up toward tree tip)
+        val ty = -dy
+        var emblem = 0.26f
+        // Trunk
+        if (ty in -0.44f..-0.18f && abs(dx) < 0.065f) {
+            emblem = 0.82f - (abs(dx) / 0.065f) * 0.18f
+        }
+        // Three layered pine bough tiers with graceful curved flare
+        val tier1 = if (ty in -0.22f..0.10f) (0.34f * (1f - (ty + 0.22f) / 0.32f) + 0.02f) else -1f
+        val tier2 = if (ty in -0.02f..0.28f) (0.28f * (1f - (ty + 0.02f) / 0.30f) + 0.015f) else -1f
+        val tier3 = if (ty in 0.18f..0.46f) (0.20f * (1f - (ty - 0.18f) / 0.28f)) else -1f
+        val maxHalf = max(tier1, max(tier2, tier3))
+        if (maxHalf > 0f && abs(dx) <= maxHalf) {
+            val edge = 1f - (abs(dx) / max(maxHalf, 0.001f))
+            val rib = 0.90f + 0.10f * cos(dx * 32f)
+            emblem = max(emblem, 0.66f + 0.28f * sqrt(edge.coerceIn(0f, 1f)) * rib)
+        }
+        // Subtle twin ground-hill arc beneath trunk
+        if (ty in -0.50f..-0.36f && abs(dx) < 0.34f) {
+            val hill = -0.41f + cos(dx * 4.5f) * 0.045f
+            if (abs(ty - hill) < 0.04f) {
+                emblem = max(emblem, 0.72f)
+            }
+        }
+        return max(outerRim, max(tickMask, emblem)).coerceIn(0f, 1f)
+    }
+
+    private fun synthesizeGoldCoinAlbedo(size: Int): Bitmap {
+        val pixels = IntArray(size * size)
+        val half = size * 0.5f
+        for (y in 0 until size) {
+            val dy = (y + 0.5f - half) / half
+            for (x in 0 until size) {
+                val dx = (x + 0.5f - half) / half
+                val h = evalCoinRelief(dx, dy)
+                val micro = 0.94f + 0.06f * hash2(x, y)
+                val radialBrush = 0.96f + 0.04f * sin(sqrt(dx * dx + dy * dy) * 85f)
+                // Darker warm bronze-gold inside recessed field, gleaming bright gold on raised emblem & rim
+                val r = ((126f + h * 124f) * micro * radialBrush).toInt().coerceIn(85, 252)
+                val g = ((84f + h * 120f) * micro * radialBrush).toInt().coerceIn(55, 212)
+                val b = ((18f + h * 54f) * micro * radialBrush).toInt().coerceIn(12, 82)
+                pixels[y * size + x] = Color.argb(255, r, g, b)
+            }
+        }
+        return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun synthesizeGoldCoinHeight(size: Int): Bitmap {
+        val pixels = IntArray(size * size)
+        val half = size * 0.5f
+        for (y in 0 until size) {
+            val dy = (y + 0.5f - half) / half
+            for (x in 0 until size) {
+                val dx = (x + 0.5f - half) / half
+                val h = evalCoinRelief(dx, dy)
+                val v = (h * 255f).toInt().coerceIn(0, 255)
+                pixels[y * size + x] = Color.argb(255, v, v, v)
             }
         }
         return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)

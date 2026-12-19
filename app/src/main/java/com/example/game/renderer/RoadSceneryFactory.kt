@@ -772,28 +772,91 @@ object RoadSceneryFactory {
     }
 
     private fun buildCoinDisc(): GpuMesh = Builder().apply {
-        // Gleaming beveled golden coin standing upright facing camera (rotated around Y in renderer)
-        val segs = 14
-        val r = 0.28f
-        val halfT = 0.045f
+        // High-craft beveled metallic gold coin with recessed faces, raised outer rim,
+        // milled edge ridges, and exact circular UVs centered on the embossed forest emblem.
+        val segs = 28
+        val rOuter = 0.30f
+        val rInner = 0.235f
+        val rBevel = 0.278f
+        val halfT = 0.052f
+        val faceZ = 0.036f
+        val rimPeakZ = 0.058f
         for (i in 0 until segs) {
             val a0 = (i.toFloat() / segs) * (PI.toFloat() * 2f)
             val a1 = ((i + 1).toFloat() / segs) * (PI.toFloat() * 2f)
-            val x0 = cos(a0) * r; val y0 = sin(a0) * r
-            val x1 = cos(a1) * r; val y1 = sin(a1) * r
-            // Front & back faces
-            v(0f, 0f, halfT, 0f, 0f, 1f, 1f, 1f, 0f, 0.5f, 0.5f)
-            v(x0, y0, halfT, 0f, 0f, 1f, 1f, 0.92f, 0f, 0.5f + x0, 0.5f + y0)
-            v(x1, y1, halfT, 0f, 0f, 1f, 1f, 0.92f, 0f, 0.5f + x1, 0.5f + y1)
+            val ca0 = cos(a0); val sa0 = sin(a0)
+            val ca1 = cos(a1); val sa1 = sin(a1)
+            val midA = (a0 + a1) * 0.5f
+            val nmx = cos(midA); val nmy = sin(midA)
 
-            v(0f, 0f, -halfT, 0f, 0f, -1f, 1f, 1f, 0f, 0.5f, 0.5f)
-            v(x1, y1, -halfT, 0f, 0f, -1f, 1f, 0.92f, 0f, 0.5f + x1, 0.5f + y1)
-            v(x0, y0, -halfT, 0f, 0f, -1f, 1f, 0.92f, 0f, 0.5f + x0, 0.5f + y0)
+            // Normalized circular UVs (0..1) so embossed emblem centers perfectly
+            val uIn0 = 0.5f + ca0 * 0.38f; val vIn0 = 0.5f - sa0 * 0.38f
+            val uIn1 = 0.5f + ca1 * 0.38f; val vIn1 = 0.5f - sa1 * 0.38f
+            val uBev0 = 0.5f + ca0 * 0.46f; val vBev0 = 0.5f - sa0 * 0.46f
+            val uBev1 = 0.5f + ca1 * 0.46f; val vBev1 = 0.5f - sa1 * 0.46f
+            val uOut0 = 0.5f + ca0 * 0.50f; val vOut0 = 0.5f - sa0 * 0.50f
+            val uOut1 = 0.5f + ca1 * 0.50f; val vOut1 = 0.5f - sa1 * 0.50f
 
-            // Outer rim band
-            val nx = cos((a0 + a1) * 0.5f)
-            val ny = sin((a0 + a1) * 0.5f)
-            quad(x0, y0, -halfT, 0f, 0f, x0, y0, halfT, 1f, 0f, x1, y1, halfT, 1f, 1f, x1, y1, -halfT, 0f, 1f, nx, ny, 0f, 1f, 0.78f, 0.25f)
+            // Subtle milled coin flute modulation on the outer cylindrical edge
+            val flute = if (i % 2 == 0) 1.015f else 0.985f
+            val rRim = rOuter * flute
+
+            // Front (+Z) recessed inner emblem face
+            v(0f, 0f, faceZ, 0f, 0f, 1f, 1f, 1.0f, 0.0f, 0.5f, 0.5f)
+            v(ca0 * rInner, sa0 * rInner, faceZ, 0f, 0f, 1f, 1f, 0.92f, 0.0f, uIn0, vIn0)
+            v(ca1 * rInner, sa1 * rInner, faceZ, 0f, 0f, 1f, 1f, 0.92f, 0.0f, uIn1, vIn1)
+
+            // Front inner bevel step climbing to raised rim lip
+            quad(
+                ca0 * rInner, sa0 * rInner, faceZ, uIn0, vIn0,
+                ca0 * rBevel, sa0 * rBevel, rimPeakZ, uBev0, vBev0,
+                ca1 * rBevel, sa1 * rBevel, rimPeakZ, uBev1, vBev1,
+                ca1 * rInner, sa1 * rInner, faceZ, uIn1, vIn1,
+                -nmx * 0.48f, -nmy * 0.48f, 0.88f, 1f, 0.94f, 0.08f
+            )
+            // Front outer bevel tapering smoothly into cylindrical milled edge
+            quad(
+                ca0 * rBevel, sa0 * rBevel, rimPeakZ, uBev0, vBev0,
+                ca0 * rRim, sa0 * rRim, halfT * 0.82f, uOut0, vOut0,
+                ca1 * rRim, sa1 * rRim, halfT * 0.82f, uOut1, vOut1,
+                ca1 * rBevel, sa1 * rBevel, rimPeakZ, uBev1, vBev1,
+                nmx * 0.46f, nmy * 0.46f, 0.89f, 1f, 1.0f, 0.14f
+            )
+
+            // Back (-Z) recessed inner emblem face (mirrored U so emblem reads correctly from behind too)
+            v(0f, 0f, -faceZ, 0f, 0f, -1f, 1f, 1.0f, 0.0f, 0.5f, 0.5f)
+            v(ca1 * rInner, sa1 * rInner, -faceZ, 0f, 0f, -1f, 1f, 0.92f, 0.0f, 1f - uIn1, vIn1)
+            v(ca0 * rInner, sa0 * rInner, -faceZ, 0f, 0f, -1f, 1f, 0.92f, 0.0f, 1f - uIn0, vIn0)
+
+            // Back inner bevel step
+            quad(
+                ca1 * rInner, sa1 * rInner, -faceZ, 1f - uIn1, vIn1,
+                ca1 * rBevel, sa1 * rBevel, -rimPeakZ, 1f - uBev1, vBev1,
+                ca0 * rBevel, sa0 * rBevel, -rimPeakZ, 1f - uBev0, vBev0,
+                ca0 * rInner, sa0 * rInner, -faceZ, 1f - uIn0, vIn0,
+                -nmx * 0.48f, -nmy * 0.48f, -0.88f, 1f, 0.94f, 0.08f
+            )
+            // Back outer bevel
+            quad(
+                ca1 * rBevel, sa1 * rBevel, -rimPeakZ, 1f - uBev1, vBev1,
+                ca1 * rRim, sa1 * rRim, -halfT * 0.82f, 1f - uOut1, vOut1,
+                ca0 * rRim, sa0 * rRim, -halfT * 0.82f, 1f - uOut0, vOut0,
+                ca0 * rBevel, sa0 * rBevel, -rimPeakZ, 1f - uBev0, vBev0,
+                nmx * 0.46f, nmy * 0.46f, -0.89f, 1f, 1.0f, 0.14f
+            )
+
+            // Thick milled outer coin rim band catching gold specular highlights as it spins
+            val uEdge0 = (0.5f + ca0 * 0.44f).coerceIn(0f, 1f)
+            val vEdge0 = (0.5f - sa0 * 0.44f).coerceIn(0f, 1f)
+            val uEdge1 = (0.5f + ca1 * 0.44f).coerceIn(0f, 1f)
+            val vEdge1 = (0.5f - sa1 * 0.44f).coerceIn(0f, 1f)
+            quad(
+                ca0 * rRim, sa0 * rRim, -halfT * 0.82f, uEdge0, vEdge0,
+                ca0 * rRim, sa0 * rRim, halfT * 0.82f, uEdge0, vEdge0,
+                ca1 * rRim, sa1 * rRim, halfT * 0.82f, uEdge1, vEdge1,
+                ca1 * rRim, sa1 * rRim, -halfT * 0.82f, uEdge1, vEdge1,
+                nmx, nmy, 0f, 1f, 0.92f, 0.22f
+            )
         }
     }.build()
 

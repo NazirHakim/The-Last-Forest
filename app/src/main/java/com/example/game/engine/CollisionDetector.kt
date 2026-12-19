@@ -72,7 +72,8 @@ object CollisionDetector {
         playerY: Float,
         playerZ: Float,
         isSliding: Boolean,
-        coins: List<CoinItem>
+        coins: List<CoinItem>,
+        onCollected: ((x: Float, y: Float, z: Float) -> Unit)? = null
     ): Int {
         val centerY = if (isSliding) playerY + 0.35f else playerY + 0.72f
         var collectedNow = 0
@@ -86,6 +87,7 @@ object CollisionDetector {
             if (abs(dy) <= COIN_PICKUP_RADIUS_Y) {
                 coin.collected = true
                 coin.active = false
+                onCollected?.invoke(coin.x, coin.y, coin.z)
                 collectedNow++
             }
         }

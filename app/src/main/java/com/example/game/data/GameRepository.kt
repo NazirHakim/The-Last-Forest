@@ -9,6 +9,7 @@ import com.example.game.model.GameTheme
 import com.example.game.model.GraphicsQuality
 import com.example.game.model.RunEndSummary
 import com.example.game.model.RunnerEffect
+import com.example.game.model.TimeOfDayMode
 import com.example.game.model.WeatherMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -183,6 +184,11 @@ class GameRepository(private val dao: LastForestDao) {
         dao.upsertProfile(current.copy(weatherModeId = weather.id))
     }
 
+    suspend fun updateTimeOfDayMode(mode: TimeOfDayMode) {
+        val current = ensureProfileExists()
+        dao.upsertProfile(current.copy(timeOfDayModeId = mode.id))
+    }
+
     suspend fun updateAudioMode(mode: AudioMode) {
         val current = ensureProfileExists()
         dao.upsertProfile(current.copy(audioModeId = mode.id))
@@ -312,6 +318,7 @@ class GameRepository(private val dao: LastForestDao) {
                 gyroCalibrationOffset = current.gyroCalibrationOffset,
                 graphicsQualityId = current.graphicsQualityId,
                 weatherModeId = current.weatherModeId,
+                timeOfDayModeId = current.timeOfDayModeId,
                 audioModeId = current.audioModeId
             )
         )

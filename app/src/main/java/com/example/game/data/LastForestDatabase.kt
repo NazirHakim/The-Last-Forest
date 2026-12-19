@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [PlayerProfileEntity::class, RunHistoryEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class LastForestDatabase : RoomDatabase() {
@@ -49,6 +49,12 @@ abstract class LastForestDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE player_profile ADD COLUMN timeOfDayModeId TEXT NOT NULL DEFAULT 'auto'")
+            }
+        }
+
         @Volatile
         private var INSTANCE: LastForestDatabase? = null
 
@@ -59,7 +65,7 @@ abstract class LastForestDatabase : RoomDatabase() {
                     LastForestDatabase::class.java,
                     "the_last_forest.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }
