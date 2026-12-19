@@ -920,7 +920,8 @@ class ForestGLRenderer(
             val renderX = if (tree.isDecorativeBorder && abs(tree.x) < 9.4f) {
                 if (tree.x < 0f) -9.8f else 9.8f
             } else tree.x
-            val foliageCol = if (tree.variant == TreeVariant.GNARLED_OAK || tree.variant == TreeVariant.TWIN_TRUNK) foliageSecRgb else foliageRgb
+            // Keep a coherent natural-green canopy tint across species; texture + lighting provide variation.
+            val foliageCol = foliageRgb
             GLES20.glUniform3fv(shader.uSecondaryColor, 1, foliageCol, 0)
             setTreeTransform(renderX, tree.z, tree.rotationDeg, tree.swayPhase, tree.widthScale, tree.heightScale)
             drawWithModel(botanicalForVariant(tree.variant).canopyMesh)
