@@ -1551,43 +1551,46 @@ class ForestGLRenderer(
         drawJointOval(legHipMatrix, 0f, -YoungRunnerKinematics.SHIN_LEN + 0.025f, 0.006f, 0.038f, 0.036f, 0.042f)
     }
 
+    /**
+     * A restrained ground-hugging speed trail replaces the old orbiting motes.
+     * The streaks stay behind the runner and do not circle or jitter around the body.
+     */
     private fun renderRunnerEffects(
         snap: PlayerRenderSnapshot,
         cosmetic: CharacterCosmetic,
         effect: RunnerEffect
     ) {
         if (snap.isDying) return
-        val showEffect = effect != RunnerEffect.NONE || cosmetic.level >= 5
-        if (!showEffect) return
+        if (effect == RunnerEffect.NONE && cosmetic.level < 5) return
 
-        val primaryRgb = if (effect != RunnerEffect.NONE) hexToRgb(effect.primaryHex) else hexToRgb(cosmetic.lanternHex)
-        val secondaryRgb = if (effect != RunnerEffect.NONE) hexToRgb(effect.secondaryHex) else hexToRgb(cosmetic.scarfHex)
+        val primaryRgb = if (effect != RunnerEffect.NONE) {
+            hexToRgb(effect.primaryHex)
+        } else {
+            hexToRgb(cosmetic.lanternHex)
+        }
+        val secondaryRgb = if (effect != RunnerEffect.NONE) {
+            hexToRgb(effect.secondaryHex)
+        } else {
+            hexToRgb(cosmetic.scarfHex)
+        }
         val worldX = toWorldX(snap.x)
+        val lateralDamp = (snap.lateralVelocity * 0.035f).coerceIn(-0.12f, 0.12f)
 
         GLES20.glUniform1i(shader.uMode, 4)
-        val moteCount = when (effect) {
-            RunnerEffect.NONE -> 4
-            RunnerEffect.EMERALD_FIREFLIES -> 6
-            RunnerEffect.SHADOW_TRAIL -> 7
-            RunnerEffect.CYBER_SPARKS -> 8
-            RunnerEffect.GUARDIAN_AURA -> 9
-        }
-        for (i in 0 until moteCount) {
-            val phase = animTime * 5.2f + i * 0.9f
-            val trailZ = -0.35f - (i * 0.34f)
-            val trailX = worldX + sin(phase) * (0.24f + 0.05f * i) - (snap.lateralVelocity * 0.02f * i)
-            val trailY = when (effect) {
-                RunnerEffect.SHADOW_TRAIL -> 0.14f + abs(sin(phase * 1.4f)) * 0.22f
-                RunnerEffect.CYBER_SPARKS -> 0.20f + ((i % 3) * 0.20f) + sin(phase * 2f) * 0.10f
-                else -> 0.30f + (i % 4) * 0.22f + cos(phase) * 0.16f
-            }
+        for (i in 0 until 5) {
+            val fade = 1f - i / 5f
             val rgb = if (i % 2 == 0) primaryRgb else secondaryRgb
             GLES20.glUniform3fv(shader.uPrimaryColor, 1, rgb, 0)
-            GLES20.glUniform1f(shader.uAlpha, (0.70f - i * 0.06f).coerceAtLeast(0.14f))
+            GLES20.glUniform1f(shader.uAlpha, 0.24f * fade)
+
             Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, trailX, trailY, trailZ)
-            val sz = (0.30f - i * 0.022f).coerceAtLeast(0.10f)
-            Matrix.scaleM(modelMatrix, 0, sz, sz, 1f)
+            Matrix.translateM(
+                modelMatrix, 0,
+                worldX - lateralDamp,
+                0.10f + i * 0.025f,
+                -0.62f - i * 0.42f
+            )
+            Matrix.scaleM(modelMatrix, 0, 0.055f + i * 0.006f, 0.20f + i * 0.035f, 1f)
             drawWithModel(verticalQuad)
         }
     }
