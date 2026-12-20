@@ -133,7 +133,7 @@ fun ThemesScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 20.dp, vertical = 8.dp)
     ) {
-        // Header bar with Forest Points balance
+        // Header bar with coin balance
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
