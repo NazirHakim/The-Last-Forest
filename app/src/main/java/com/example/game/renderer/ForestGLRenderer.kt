@@ -256,7 +256,6 @@ class ForestGLRenderer(
         val weather = weatherMode
         val tod = timeOfDayMode
         val cosmetic = activeCosmetic
-        val effect = activeEffect
         val effectiveWetness = maxOf(theme.wetRoadFactor, weather.wetnessBoost)
         val effectiveSnow = if (theme.sceneryKit == SceneryKit.SNOW_ALPINE) {
             maxOf(weather.snowAmount, 0.45f)
@@ -415,7 +414,7 @@ class ForestGLRenderer(
         // 3. Soft contact shadows for runner, obstacles, and coins
         if (graphicsQuality != GraphicsQuality.LOW) {
             GLES20.glDepthMask(false)
-            renderShadows(snap, cosmetic, effect)
+            renderShadows()
             GLES20.glDepthMask(true)
         }
 
@@ -425,12 +424,11 @@ class ForestGLRenderer(
         // 5. Spinning metallic gold embossed coins
         renderCoins(theme)
 
-        // 6. Sculpted human adventure runner (layered hair, neck, ears, draped hood, ergonomic pack, fingers, lofted sneakers)
+        // 6. Sculpted human adventure runner (natural hooded outfit, fingers and running shoes)
         renderYoungHoodedRunner(snap, cosmetic)
 
         // 7. Runner effects, golden coin pickup bursts & weather particles
         GLES20.glDepthMask(false)
-        renderRunnerEffects(snap, cosmetic, effect)
         renderCoinBursts()
         renderParticles(theme, weather, nightFactor)
         GLES20.glDepthMask(true)
@@ -1000,37 +998,10 @@ class ForestGLRenderer(
         drawWithModel(lights)
     }
 
-    private fun renderShadows(
-        snap: PlayerRenderSnapshot,
-        cosmetic: CharacterCosmetic,
-        effect: RunnerEffect
-    ) {
+    private fun renderShadows() {
+        // Keep subtle environmental contact shadows, but never draw a dark oval or aura beneath the runner.
         GLES20.glUniform1i(shader.uMode, 3)
-        val shadowAlpha = (0.56f + smoothDifficulty * 0.14f) * (1.0f - snap.y * 0.25f).coerceIn(0.28f, 1f)
-        GLES20.glUniform1f(shader.uAlpha, shadowAlpha)
-
-        val worldPlayerX = toWorldX(snap.x)
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, worldPlayerX, 0.02f, 0f)
-        val sScale = (1f - snap.y * 0.18f).coerceIn(0.55f, 1f)
-        Matrix.scaleM(modelMatrix, 0, 0.90f * sScale, 1f, (if (snap.isSliding) 1.55f else 1.15f) * sScale)
-        drawWithModel(unitQuad)
-
-        if (cosmetic.hasGuardianHalo || effect == RunnerEffect.GUARDIAN_AURA) {
-            GLES20.glUniform1i(shader.uMode, 4)
-            val auraRgb = if (effect == RunnerEffect.NONE) hexToRgb(cosmetic.lanternHex) else hexToRgb(effect.primaryHex)
-            GLES20.glUniform3fv(shader.uPrimaryColor, 1, auraRgb, 0)
-            GLES20.glUniform1f(shader.uAlpha, 0.34f + 0.10f * sin(animTime * 4f))
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, worldPlayerX, 0.04f, 0f)
-            Matrix.rotateM(modelMatrix, 0, 90f, 1f, 0f, 0f)
-            val pulse = 1.45f + 0.14f * sin(animTime * 3.5f)
-            Matrix.scaleM(modelMatrix, 0, pulse, pulse, 1f)
-            drawWithModel(verticalQuad)
-            GLES20.glUniform1i(shader.uMode, 3)
-            GLES20.glUniform1f(shader.uAlpha, shadowAlpha)
-        }
-
+        GLES20.glUniform1f(shader.uAlpha, 0.22f)
         for (tree in engine.trees) {
             if (!tree.active || tree.z > 82f) continue
             if (!tree.isDecorativeBorder) {
@@ -1386,26 +1357,9 @@ class ForestGLRenderer(
             GLES20.glUniformMatrix4fv(shader.uModelMatrix, 1, false, modelMatrix, 0)
             glbChar.draw(shader, glbBodyTintScratch)
 
-            // Attach contoured backpack, scarf, and shoulder crest directly to animated spine_03 bone
-            // with subtle secondary inertia bounce & sway driven by stride & turning velocity.
+            // Only lightweight optional scarf and shoulder details are attached; no backpack mesh.
             if (glbChar.getBoneWorldMatrix("spine_03", boneWorldMatrix)) {
                 Matrix.multiplyMM(runnerUpperMatrix, 0, runnerBaseMatrix, 0, boneWorldMatrix, 0)
-                GLES20.glUniform1i(shader.uMode, 5)
-                GLES20.glUniform1f(shader.uAlpha, 1f)
-                GLES20.glUniform1f(shader.uMetallic, 0.04f)
-                GLES20.glUniform1f(shader.uRoughnessScale, 0.94f)
-                bindPbrTextures(textures.fabricAlbedo, textures.fabricNormalRough)
-
-                GLES20.glUniform3fv(shader.uPrimaryColor, 1, packRgb, 0)
-                GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
-                GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
-                System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
-                Matrix.translateM(modelMatrix, 0, 0f, 0.02f + pose.packBobY, -0.145f)
-                Matrix.rotateM(modelMatrix, 0, 10f + pose.packLagPitchDeg * 0.65f, 1f, 0f, 0f)
-                Matrix.rotateM(modelMatrix, 0, pose.packSwayDeg * 1.4f - smoothTurnBank * 0.14f, 0f, 0f, 1f)
-                Matrix.scaleM(modelMatrix, 0, 1.12f, 1.08f, 1.10f)
-                drawWithModel(runnerMeshes.backpack)
-
                 if (cosmetic.hasScarfAttachment) {
                     GLES20.glUniform3fv(shader.uRimColor, 1, packRgb, 0)
                     System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
@@ -1460,16 +1414,6 @@ class ForestGLRenderer(
         Matrix.rotateM(modelMatrix, 0, pose.headYawCompDeg, 0f, 1f, 0f)
         Matrix.rotateM(modelMatrix, 0, pose.headPitchCompDeg, 1f, 0f, 0f)
         drawWithModel(runnerMeshes.hoodHead)
-
-        // 3. Ergonomic Contoured Hiking Backpack tightly anchored inside upperMatrix with inertia lag
-        GLES20.glUniform1f(shader.uRoughnessScale, 0.94f)
-        GLES20.glUniform3fv(shader.uPrimaryColor, 1, packRgb, 0)
-        GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
-        System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
-        Matrix.translateM(modelMatrix, 0, 0f, 0.238f + pose.packBobY, -0.118f)
-        Matrix.rotateM(modelMatrix, 0, pose.packLagPitchDeg, 1f, 0f, 0f)
-        Matrix.rotateM(modelMatrix, 0, pose.packSwayDeg, 0f, 0f, 1f)
-        drawWithModel(runnerMeshes.backpack)
 
         if (cosmetic.hasScarfAttachment) {
             GLES20.glUniform3fv(shader.uRimColor, 1, packRgb, 0)
