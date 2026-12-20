@@ -148,14 +148,16 @@ class GameRepository(private val dao: LastForestDao) {
             )
             return ShopPurchaseResult.EquippedExisting
         }
-        if (current.forestPoints < effect.unlockPointsCost) {
-            return ShopPurchaseResult.InsufficientPoints(effect.unlockPointsCost - current.forestPoints)
+        val availableCoins = current.totalCoins + current.forestPoints
+        if (availableCoins < effect.unlockPointsCost) {
+            return ShopPurchaseResult.InsufficientPoints(effect.unlockPointsCost - availableCoins)
         }
-        val remaining = current.forestPoints - effect.unlockPointsCost
+        val remaining = availableCoins - effect.unlockPointsCost
         unlocked.add(effect.id)
         dao.upsertProfile(
             current.copy(
-                forestPoints = remaining,
+                totalCoins = remaining,
+                forestPoints = 0,
                 selectedEffectId = effect.id,
                 unlockedEffectsCsv = unlocked.joinToString(",")
             )
