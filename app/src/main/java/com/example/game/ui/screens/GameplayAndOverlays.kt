@@ -873,7 +873,7 @@ fun GameOverOverlay(
                         )
                     }
 
-                    // Forest Points, Coins & Speed summary strip
+                    // Coins & Speed summary strip
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
