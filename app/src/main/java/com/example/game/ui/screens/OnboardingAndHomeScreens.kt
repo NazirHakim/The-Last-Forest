@@ -414,7 +414,7 @@ fun HomeScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar: Runner badge, Coins, Forest Points, Weather, Lighting, Audio mode, Settings
+            // Top bar: Runner badge, Coins, Weather, Lighting, Audio mode, Settings
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val showChipLabels = maxWidth >= 900.dp
                 Row(
