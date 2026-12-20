@@ -146,6 +146,95 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h640dp-port")
+    fun `settings screen renders cleanly on narrow portrait phone and scrolls to all controls`() {
+        var backCalled = false
+        composeTestRule.setContent {
+            LastForestTheme {
+                com.example.game.ui.screens.SettingsScreen(
+                    profile = PlayerProfileEntity(
+                        playerName = "Scout",
+                        controlModeId = ControlMode.GYROSCOPE.id
+                    ),
+                    isGyroAvailable = true,
+                    liveGyroTilt = 0f,
+                    calibrationBanner = null,
+                    onTimeOfDayModeChange = {},
+                    onMusicEnabledChange = {},
+                    onSfxEnabledChange = {},
+                    onMusicVolumeChange = {},
+                    onSfxVolumeChange = {},
+                    onControlModeChange = {},
+                    onGyroSensitivityChange = {},
+                    onRecalibrateGyro = {},
+                    onGraphicsQualityChange = {},
+                    onOpenThemes = {},
+                    onOpenHistory = {},
+                    onUpdatePlayerName = {},
+                    onResetProgress = {},
+                    onBack = { backCalled = true }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_back_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_close_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lighting_chip_auto").assertIsDisplayed()
+
+        // Ensure scrollable container reaches lower sections on narrow width
+        composeTestRule.onNodeWithTag("settings_scroll_container")
+            .performScrollToNode(hasTestTag("settings_recalibrate_gyro"))
+        composeTestRule.onNodeWithTag("settings_recalibrate_gyro").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_scroll_container")
+            .performScrollToNode(hasTestTag("settings_credits_button"))
+        composeTestRule.onNodeWithTag("settings_credits_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_scroll_container")
+            .performScrollToNode(hasTestTag("settings_reset_button"))
+        composeTestRule.onNodeWithTag("settings_reset_button").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("settings_close_button").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue("Close button should invoke onBack", backCalled)
+    }
+
+    @Test
+    @Config(qualifiers = "w568dp-h320dp-land")
+    fun `settings screen keeps close button and key sections reachable on compact landscape phone`() {
+        composeTestRule.setContent {
+            LastForestTheme {
+                com.example.game.ui.screens.SettingsScreen(
+                    profile = PlayerProfileEntity(),
+                    isGyroAvailable = true,
+                    liveGyroTilt = 0f,
+                    calibrationBanner = null,
+                    onTimeOfDayModeChange = {},
+                    onMusicEnabledChange = {},
+                    onSfxEnabledChange = {},
+                    onMusicVolumeChange = {},
+                    onSfxVolumeChange = {},
+                    onControlModeChange = {},
+                    onGyroSensitivityChange = {},
+                    onRecalibrateGyro = {},
+                    onGraphicsQualityChange = {},
+                    onOpenThemes = {},
+                    onOpenHistory = {},
+                    onUpdatePlayerName = {},
+                    onResetProgress = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_close_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_scroll_container")
+            .performScrollToNode(hasTestTag("settings_open_themes"))
+        composeTestRule.onNodeWithTag("settings_open_themes").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_scroll_container")
+            .performScrollToNode(hasTestTag("settings_open_history"))
+        composeTestRule.onNodeWithTag("settings_open_history").assertIsDisplayed()
+    }
+
+    @Test
     @Config(qualifiers = "w640dp-h360dp-land")
     fun `high score popup shows close button, play again, and improvement on compact landscape screen`() {
         var closedClicked = false
@@ -493,6 +582,72 @@ class ExampleRobolectricTest {
         } finally {
             migratedDb.close()
             context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun `bundled explorer_male glb contains valid GLB v2 header, 65 joints, 4 meshes, 3 materials, 6 textures, and 8 animations`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val bytes = context.assets.open("models/explorer_male.glb").use { it.readBytes() }
+        assertTrue("GLB should be substantial real asset (>500KB)", bytes.size > 500_000)
+
+        val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals("Valid GLB magic", 0x46546C67, bb.int)
+        assertEquals("Valid GLB version 2", 2, bb.int)
+        val totalLen = bb.int
+        assertEquals(bytes.size, totalLen)
+
+        val jsonLen = bb.int
+        val jsonType = bb.int
+        assertEquals("First chunk must be JSON", 0x4E4F534A, jsonType)
+        val jsonBytes = ByteArray(jsonLen)
+        bb.get(jsonBytes)
+        val json = org.json.JSONObject(String(jsonBytes, Charsets.UTF_8))
+
+        assertEquals(4, json.getJSONArray("meshes").length())
+        assertEquals(1, json.getJSONArray("skins").length())
+        assertEquals(65, json.getJSONArray("skins").getJSONObject(0).getJSONArray("joints").length())
+        assertEquals(6, json.getJSONArray("textures").length())
+
+        val materials = json.getJSONArray("materials")
+        val matNames = (0 until materials.length()).map { materials.getJSONObject(it).getString("name") }.toSet()
+        assertTrue(matNames.containsAll(setOf("MI_Explorer_Body", "MI_Explorer_Eyes", "MI_Explorer_Hair")))
+
+        val anims = json.getJSONArray("animations")
+        val animNames = (0 until anims.length()).map { anims.getJSONObject(it).getString("name") }.toSet()
+        val expectedClips = setOf(
+            "Idle_Loop",
+            "Jog_Fwd_Loop",
+            "Sprint_Loop",
+            "Jump_Start",
+            "Jump_Loop",
+            "Jump_Land",
+            "Crouch_Fwd_Loop",
+            "Death01"
+        )
+        assertEquals(expectedClips, animNames)
+    }
+
+    @Test
+    fun `bundled Poly Haven CC0 PBR textures exist and are non-empty in assets`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val expectedFiles = listOf(
+            "bark_brown_diff.jpg",
+            "bark_brown_nor.jpg",
+            "forest_floor_diff.jpg",
+            "forest_floor_nor.jpg",
+            "mud_leaves_diff.jpg",
+            "mud_leaves_nor.jpg",
+            "mossy_rock_diff.jpg",
+            "mossy_rock_nor.jpg",
+            "forest_leaves_diff.jpg",
+            "forest_leaves_nor.jpg"
+        )
+        val actual = context.assets.list("textures")?.toSet().orEmpty()
+        for (name in expectedFiles) {
+            assertTrue("Missing texture asset textures/$name", actual.contains(name))
+            val len = context.assets.open("textures/$name").use { it.readBytes().size }
+            assertTrue("Texture textures/$name should be non-empty (>10KB)", len > 10_000)
         }
     }
 }

@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.util.Log
 import com.example.game.engine.GameEngine
 import com.example.game.model.CharacterCosmetic
 import com.example.game.model.GameTheme
@@ -83,8 +84,21 @@ class ForestGLRenderer(
     private lateinit var twinBotanical: BotanicalTreeGpu
     private lateinit var deadwoodBotanical: BotanicalTreeGpu
 
-    // Optional studio-authored .glb models loaded from assets/models/ if bundled later
+    // Real CC0 rigged human character loaded from app/src/main/assets/models/explorer_male.glb
     private var riggedWandererGlb: LoadedRiggedGltf? = null
+    private var glbAssetError: String? = null
+    private var loggedGlbFallback = false
+    private val boneWorldMatrix = FloatArray(16)
+    private val glbBodyTintScratch = floatArrayOf(1f, 1f, 1f)
+    private var lastFrameDt = 0.016f
+    private var locomotionClock = 0f
+    private var deathAnimClock = 0f
+    private var jumpAnimClock = 0f
+    private var landAnimClock = 0f
+    private var smoothTurnBank = 0f
+    private var smoothTurnYaw = 0f
+    private var smoothStrideRate = 1.0f
+    private var smoothFallbackPose: RunnerPoseAngles? = null
 
     private val viewMatrix = FloatArray(16)
     private val projMatrix = FloatArray(16)
@@ -122,7 +136,6 @@ class ForestGLRenderer(
     private val barrierTrimRgb = floatArrayOf(0.24f, 0.23f, 0.22f)
     private val branchGlowPrimary = floatArrayOf(0.98f, 0.80f, 0.24f)
     private val branchGlowSecondary = floatArrayOf(0.98f, 0.52f, 0.18f)
-    private val glbWhiteTint = floatArrayOf(1f, 1f, 1f)
     private val curbDefaultRgb = floatArrayOf(0.32f, 0.33f, 0.35f)
     private val curbVillageRgb = floatArrayOf(0.36f, 0.33f, 0.29f)
     private val curbDesertRgb = floatArrayOf(0.46f, 0.38f, 0.28f)
@@ -134,7 +147,7 @@ class ForestGLRenderer(
     private var autoQualityScale = 0.85f
     private var slowFrameStreak = 0
 
-    // Smoothed third-person chase camera state behind the small hooded runner
+    // Smoothed third-person chase camera state behind the explorer runner
     private var smoothCamX = 0f
     private var smoothCamY = 1.98f
     private var smoothDifficulty = 0f
@@ -181,7 +194,21 @@ class ForestGLRenderer(
         twinBotanical = MeshFactory.buildTwinTrunkBotanicalTree().apply { uploadToGpu() }
         deadwoodBotanical = MeshFactory.buildDeadwoodBotanicalTree().apply { uploadToGpu() }
 
-        riggedWandererGlb = GltfAssetLoader.tryLoadRiggedCharacter(appContext, "forest_wanderer.glb", textures)
+        riggedWandererGlb?.release()
+        val loadResult = GltfAssetLoader.tryLoadRiggedCharacter(appContext, "explorer_male.glb", textures)
+        riggedWandererGlb = loadResult.character
+        glbAssetError = loadResult.error
+        loggedGlbFallback = false
+        if (loadResult.error != null) {
+            Log.e("ForestGLRenderer", "Failed to load default character explorer_male.glb: ${loadResult.error}")
+            reportSurfaceDiagnostic(loadResult.error)
+        } else {
+            val loaded = loadResult.character
+            Log.i(
+                "ForestGLRenderer",
+                "Default rigged character ready: ${loaded?.assetName}, joints=${loaded?.jointCount}, clips=${loaded?.clipNames}"
+            )
+        }
 
         isRendererReady = shader.programId != 0
         lastFrameNanos = System.nanoTime()
@@ -198,6 +225,7 @@ class ForestGLRenderer(
         val now = System.nanoTime()
         val rawDt = ((now - lastFrameNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
         lastFrameNanos = now
+        lastFrameDt = rawDt
         animTime += rawDt
 
         if (graphicsQuality == GraphicsQuality.AUTO) {
@@ -1194,7 +1222,7 @@ class ForestGLRenderer(
         val packRgb = hexToRgb(cosmetic.scarfHex)
         val rimRgb = hexToRgb(cosmetic.lanternHex)
 
-        val pose = YoungRunnerKinematics.solve(
+        val rawPose = YoungRunnerKinematics.solve(
             runCycle = snap.runCycle,
             isDying = snap.isDying,
             deathProgress = snap.deathProgress,
@@ -1206,26 +1234,212 @@ class ForestGLRenderer(
             landingProgress = snap.landingProgress,
             isIdle = snap.isIdle
         )
-        val leanZ = pose.torsoBankDeg.coerceIn(-14f, 14f)
+        // Smooth pose transitions for secondary motion & procedural fallback (eliminates state snapping)
+        val prevFallback = smoothFallbackPose
+        val poseBlendAlpha = (1f - exp(-15f * lastFrameDt)).coerceIn(0f, 1f)
+        val pose = if (prevFallback == null || snap.isDying) {
+            rawPose
+        } else {
+            YoungRunnerKinematics.blend(prevFallback, rawPose, poseBlendAlpha)
+        }
+        smoothFallbackPose = pose
+
+        val turnLerp = (1f - exp(-12f * lastFrameDt)).coerceIn(0f, 1f)
+        smoothTurnBank += (pose.torsoBankDeg.coerceIn(-12f, 12f) - smoothTurnBank) * turnLerp
+        smoothTurnYaw += (pose.torsoYawDeg.coerceIn(-10f, 10f) - smoothTurnYaw) * turnLerp
+        val leanZ = smoothTurnBank
+
+        // Default player: real CC0 Quaternius rigged explorer_male.glb with 8 in-place animations
+        val glbChar = riggedWandererGlb
+        if (glbChar != null) {
+            // Smoothly ramp playback speed to match ground speed without abrupt stride pops
+            val targetRate = when {
+                snap.isIdle -> 1.0f
+                snap.isSliding -> 1.15f
+                snap.forwardSpeed >= 10.5f -> (snap.forwardSpeed / 14.5f).coerceIn(0.95f, 1.52f)
+                else -> (snap.forwardSpeed / 9.2f).coerceIn(0.90f, 1.35f)
+            }
+            smoothStrideRate += (targetRate - smoothStrideRate) * (1f - exp(-8f * lastFrameDt)).coerceIn(0f, 1f)
+            locomotionClock += lastFrameDt * smoothStrideRate
+            if (snap.isDying) {
+                deathAnimClock += lastFrameDt
+            } else {
+                deathAnimClock = 0f
+            }
+            if (snap.isJumping) {
+                jumpAnimClock += lastFrameDt
+            } else {
+                jumpAnimClock = 0f
+            }
+            if (snap.landingProgress > 0.02f) {
+                landAnimClock += lastFrameDt
+            } else {
+                landAnimClock = 0f
+            }
+
+            val clipName: String
+            val clipTime: Float
+            val clipLoop: Boolean
+            val crossfade: Float
+            val isGroundedClip: Boolean
+            val headStabilize: Float
+            when {
+                snap.isDying -> {
+                    clipName = "Death01"
+                    clipTime = deathAnimClock
+                    clipLoop = false
+                    crossfade = 0.14f
+                    isGroundedClip = false
+                    headStabilize = 0.0f
+                }
+                snap.isIdle -> {
+                    clipName = "Idle_Loop"
+                    clipTime = locomotionClock
+                    clipLoop = true
+                    crossfade = 0.22f
+                    isGroundedClip = true
+                    headStabilize = 0.22f
+                }
+                snap.isSliding -> {
+                    clipName = "Crouch_Fwd_Loop"
+                    clipTime = locomotionClock
+                    clipLoop = true
+                    crossfade = 0.14f
+                    isGroundedClip = true
+                    headStabilize = 0.28f
+                }
+                snap.isJumping -> {
+                    if (jumpAnimClock < 0.24f) {
+                        // Start past the slow crouch anticipation for immediate athletic launch
+                        clipName = "Jump_Start"
+                        clipTime = 0.26f + jumpAnimClock * 1.45f
+                        clipLoop = false
+                    } else {
+                        clipName = "Jump_Loop"
+                        clipTime = jumpAnimClock - 0.24f
+                        clipLoop = true
+                    }
+                    crossfade = 0.11f
+                    isGroundedClip = false
+                    headStabilize = 0.30f
+                }
+                snap.landingProgress > 0.02f -> {
+                    clipName = "Jump_Land"
+                    clipTime = landAnimClock * 1.8f
+                    clipLoop = false
+                    crossfade = 0.09f
+                    isGroundedClip = true
+                    headStabilize = 0.35f
+                }
+                snap.forwardSpeed >= 10.5f -> {
+                    // Sprint_Loop has tighter athletic bounce (0.137m vs Jog's 0.242m) and natural stride asymmetry
+                    clipName = "Sprint_Loop"
+                    clipTime = locomotionClock
+                    clipLoop = true
+                    crossfade = 0.18f
+                    isGroundedClip = true
+                    headStabilize = 0.38f
+                }
+                else -> {
+                    clipName = "Jog_Fwd_Loop"
+                    clipTime = locomotionClock
+                    clipLoop = true
+                    crossfade = 0.18f
+                    isGroundedClip = true
+                    headStabilize = 0.34f
+                }
+            }
+
+            glbChar.updatePose(
+                clipName = clipName,
+                clipTimeSec = clipTime,
+                loop = clipLoop,
+                dt = lastFrameDt,
+                crossfadeSec = crossfade,
+                isGroundedClip = isGroundedClip,
+                headStabilize = headStabilize
+            )
+
+            // Grounded character root matrix (1.82m scaled by 0.93 => ~1.69m natural height)
+            // Apply damped ground-contact offset so planted shoes meet the road firmly.
+            Matrix.setIdentityM(runnerBaseMatrix, 0)
+            val groundedY = snap.y + glbChar.groundedOffsetY * 0.93f
+            Matrix.translateM(runnerBaseMatrix, 0, toWorldX(snap.x), groundedY, 0f)
+            Matrix.rotateM(runnerBaseMatrix, 0, smoothTurnYaw * 0.75f, 0f, 1f, 0f)
+            Matrix.rotateM(runnerBaseMatrix, 0, smoothTurnBank * 0.65f, 0f, 0f, 1f)
+            Matrix.scaleM(runnerBaseMatrix, 0, 0.93f, 0.93f, 0.93f)
+
+            // Keep original UV-baked skin & olive outfit 100% natural for default Explorer;
+            // apply a gentle subtle tint only when higher-tier cosmetics are equipped.
+            val tintWeight = if (cosmetic == CharacterCosmetic.FOREST_EXPLORER) 0.0f else 0.18f
+            glbBodyTintScratch[0] = 1f + (hoodieRgb[0] - 1f) * tintWeight
+            glbBodyTintScratch[1] = 1f + (hoodieRgb[1] - 1f) * tintWeight
+            glbBodyTintScratch[2] = 1f + (hoodieRgb[2] - 1f) * tintWeight
+
+            GLES20.glUniform1i(shader.uMode, 9)
+            GLES20.glUniform1f(shader.uAlpha, 1f)
+            GLES20.glUniform3fv(shader.uSecondaryColor, 1, packRgb, 0)
+            GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
+            System.arraycopy(runnerBaseMatrix, 0, modelMatrix, 0, 16)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+            GLES20.glUniformMatrix4fv(shader.uMVPMatrix, 1, false, mvpMatrix, 0)
+            GLES20.glUniformMatrix4fv(shader.uModelMatrix, 1, false, modelMatrix, 0)
+            glbChar.draw(shader, glbBodyTintScratch)
+
+            // Attach contoured backpack, scarf, and shoulder crest directly to animated spine_03 bone
+            // with subtle secondary inertia bounce & sway driven by stride & turning velocity.
+            if (glbChar.getBoneWorldMatrix("spine_03", boneWorldMatrix)) {
+                Matrix.multiplyMM(runnerUpperMatrix, 0, runnerBaseMatrix, 0, boneWorldMatrix, 0)
+                GLES20.glUniform1i(shader.uMode, 5)
+                GLES20.glUniform1f(shader.uAlpha, 1f)
+                GLES20.glUniform1f(shader.uMetallic, 0.04f)
+                GLES20.glUniform1f(shader.uRoughnessScale, 0.94f)
+                bindPbrTextures(textures.fabricAlbedo, textures.fabricNormalRough)
+
+                GLES20.glUniform3fv(shader.uPrimaryColor, 1, packRgb, 0)
+                GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
+                GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
+                System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
+                Matrix.translateM(modelMatrix, 0, 0f, 0.02f + pose.packBobY, -0.145f)
+                Matrix.rotateM(modelMatrix, 0, 10f + pose.packLagPitchDeg * 0.65f, 1f, 0f, 0f)
+                Matrix.rotateM(modelMatrix, 0, pose.packSwayDeg * 1.4f - smoothTurnBank * 0.14f, 0f, 0f, 1f)
+                Matrix.scaleM(modelMatrix, 0, 1.12f, 1.08f, 1.10f)
+                drawWithModel(runnerMeshes.backpack)
+
+                if (cosmetic.hasScarfAttachment) {
+                    GLES20.glUniform3fv(shader.uRimColor, 1, packRgb, 0)
+                    System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
+                    Matrix.translateM(modelMatrix, 0, 0f, -0.23f, -0.04f)
+                    val flutter = 4.0f + weatherMode.windStrength * 7.5f
+                    Matrix.rotateM(modelMatrix, 0, sin(animTime * (11f + weatherMode.windStrength * 4f) + snap.runCycle) * flutter, 1f, 0f, 0f)
+                    Matrix.rotateM(modelMatrix, 0, -smoothTurnBank * 0.5f, 0f, 0f, 1f)
+                    drawWithModel(runnerMeshes.scarf)
+                    GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
+                }
+                if (cosmetic.hasShoulderCrest) {
+                    GLES20.glUniform1f(shader.uMetallic, 0.45f)
+                    System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
+                    Matrix.translateM(modelMatrix, 0, 0f, -0.24f, 0.01f)
+                    Matrix.scaleM(modelMatrix, 0, 1.18f, 1.0f, 1.0f)
+                    drawWithModel(runnerMeshes.crest)
+                    GLES20.glUniform1f(shader.uMetallic, 0.04f)
+                }
+            }
+            return
+        }
+
+        // Loud diagnostic log if default GLB failed to load; emergency procedural fallback only
+        if (!loggedGlbFallback) {
+            loggedGlbFallback = true
+            Log.e(
+                "ForestGLRenderer",
+                "Emergency fallback to procedural runner because explorer_male.glb is unavailable: ${glbAssetError ?: "unknown error"}"
+            )
+        }
 
         Matrix.setIdentityM(runnerBaseMatrix, 0)
         Matrix.translateM(runnerBaseMatrix, 0, toWorldX(snap.x), pose.hipY + snap.y, 0f)
         Matrix.rotateM(runnerBaseMatrix, 0, leanZ, 0f, 0f, 1f)
-
-        // Optional external rigged GLB if bundled later
-        val glbChar = riggedWandererGlb
-        if (glbChar != null) {
-            GLES20.glUniform3fv(shader.uPrimaryColor, 1, hoodieRgb, 0)
-            GLES20.glUniform3fv(shader.uSecondaryColor, 1, packRgb, 0)
-            GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
-            System.arraycopy(runnerBaseMatrix, 0, modelMatrix, 0, 16)
-            Matrix.translateM(modelMatrix, 0, 0f, -YoungRunnerKinematics.BASE_HIP_Y, 0f)
-            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-            GLES20.glUniformMatrix4fv(shader.uMVPMatrix, 1, false, mvpMatrix, 0)
-            GLES20.glUniformMatrix4fv(shader.uModelMatrix, 1, false, modelMatrix, 0)
-            glbChar.updateAndDraw(shader, snap.runCycle * 0.14f, glbWhiteTint)
-            return
-        }
 
         bindPbrTextures(textures.fabricAlbedo, textures.fabricNormalRough)
 
@@ -1240,18 +1454,20 @@ class ForestGLRenderer(
         System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
         drawWithModel(runnerMeshes.torso)
 
-        // 2. Sculpted Human Neck, Head, Ears & Layered Hair (back facing camera)
+        // 2. Sculpted Human Neck, Head, Ears & Layered Hair (stabilized toward horizon)
         System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
         Matrix.translateM(modelMatrix, 0, 0f, 0.47f, 0.01f)
-        Matrix.rotateM(modelMatrix, 0, -pose.torsoTwistDeg * 0.55f, 0f, 1f, 0f)
+        Matrix.rotateM(modelMatrix, 0, pose.headYawCompDeg, 0f, 1f, 0f)
+        Matrix.rotateM(modelMatrix, 0, pose.headPitchCompDeg, 1f, 0f, 0f)
         drawWithModel(runnerMeshes.hoodHead)
 
-        // 3. Ergonomic Contoured Hiking Backpack tightly anchored inside upperMatrix
+        // 3. Ergonomic Contoured Hiking Backpack tightly anchored inside upperMatrix with inertia lag
         GLES20.glUniform1f(shader.uRoughnessScale, 0.94f)
         GLES20.glUniform3fv(shader.uPrimaryColor, 1, packRgb, 0)
         GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
         System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
         Matrix.translateM(modelMatrix, 0, 0f, 0.238f + pose.packBobY, -0.118f)
+        Matrix.rotateM(modelMatrix, 0, pose.packLagPitchDeg, 1f, 0f, 0f)
         Matrix.rotateM(modelMatrix, 0, pose.packSwayDeg, 0f, 0f, 1f)
         drawWithModel(runnerMeshes.backpack)
 

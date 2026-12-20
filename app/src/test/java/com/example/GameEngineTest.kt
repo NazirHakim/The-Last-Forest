@@ -580,6 +580,57 @@ class GameEngineTest {
     }
 
     @Test
+    fun `upgraded runner kinematics provide head stabilization, ankle articulation, asymmetry, and smooth blending`() {
+        val runA = com.example.game.renderer.YoungRunnerKinematics.solve(
+            runCycle = 0.0f, isDying = false, deathProgress = 0f,
+            isJumping = false, isSliding = false, slideProgress = 0f,
+            forwardSpeed = 16.0f, lateralVelocity = 9.0f, landingProgress = 0f, isIdle = false
+        )
+        val runHalf = com.example.game.renderer.YoungRunnerKinematics.solve(
+            runCycle = kotlin.math.PI.toFloat(), isDying = false, deathProgress = 0f,
+            isJumping = false, isSliding = false, slideProgress = 0f,
+            forwardSpeed = 16.0f, lateralVelocity = 0f, landingProgress = 0f, isIdle = false
+        )
+        assertTrue("Head pitch compensation should counter forward torso lean", runA.headPitchCompDeg < 0f)
+        assertTrue("Head yaw compensation should counter turning torso yaw", runA.headYawCompDeg != 0f)
+        assertTrue(
+            "Ankle angles should articulate during stride",
+            abs(runA.leftAnkleDeg) > 0.5f || abs(runA.rightAnkleDeg) > 0.5f
+        )
+        // Subtle natural asymmetry: left hip at phase 0 vs right hip at phase PI are close but not robotically identical
+        assertNotEquals(
+            "Left/right stride should include subtle human asymmetry",
+            runA.leftHipDeg,
+            runHalf.rightHipDeg,
+            0.01f
+        )
+
+        val idle = com.example.game.renderer.YoungRunnerKinematics.solve(
+            runCycle = 0.2f, isDying = false, deathProgress = 0f,
+            isJumping = false, isSliding = false, slideProgress = 0f,
+            forwardSpeed = 0f, lateralVelocity = 0f, landingProgress = 0f, isIdle = true
+        )
+        val jump = com.example.game.renderer.YoungRunnerKinematics.solve(
+            runCycle = 0.2f, isDying = false, deathProgress = 0f,
+            isJumping = true, isSliding = false, slideProgress = 0f,
+            forwardSpeed = 18.0f, lateralVelocity = 0f, landingProgress = 0f, isIdle = false
+        )
+        val blendStart = com.example.game.renderer.YoungRunnerKinematics.blend(idle, jump, 0f)
+        val blendMid = com.example.game.renderer.YoungRunnerKinematics.blend(idle, jump, 0.5f)
+        val blendEnd = com.example.game.renderer.YoungRunnerKinematics.blend(idle, jump, 1f)
+        assertEquals(idle.hipY, blendStart.hipY, 0.0001f)
+        assertEquals(jump.hipY, blendEnd.hipY, 0.0001f)
+        assertTrue(
+            "Midpoint blend hipY should lie between idle and jump",
+            blendMid.hipY in minOf(idle.hipY, jump.hipY)..maxOf(idle.hipY, jump.hipY)
+        )
+        assertTrue(
+            "Midpoint blend torso lean should lie between idle and jump",
+            blendMid.torsoLeanDeg in minOf(idle.torsoLeanDeg, jump.torsoLeanDeg)..maxOf(idle.torsoLeanDeg, jump.torsoLeanDeg)
+        )
+    }
+
+    @Test
     fun `time of day mode embossed coin disc runner mesh density and coin burst pool work cleanly`() {
         // TimeOfDayMode parsing & fallback
         assertEquals(3, com.example.game.model.TimeOfDayMode.entries.size)

@@ -52,15 +52,21 @@ object PbrTextureFactory {
         val whiteDefault = uploadSolidRgba(210, 210, 210, 255)
         val flatNormalDefault = uploadSolidRgba(128, 128, 255, 220)
 
-        // Photographic drawable textures bundled in res/drawable/
-        val barkBmp = loadBitmapScaled(context, R.drawable.tex_forest_bark_1797607979059, 512)
+        // Real Poly Haven CC0 photographic PBR textures bundled in app/src/main/assets/textures/
+        val barkBmp = loadAssetBitmap(context, "textures/bark_brown_diff.jpg")
+            ?: loadBitmapScaled(context, R.drawable.tex_forest_bark_1797607979059, 512)
             ?: synthesizeBarkFallback(256)
-        val floorBmp = loadBitmapScaled(context, R.drawable.tex_forest_floor_1797607978395, 512)
+        val barkNorBmp = loadAssetBitmap(context, "textures/bark_brown_nor.jpg")
+        val floorBmp = loadAssetBitmap(context, "textures/forest_floor_diff.jpg")
+            ?: loadBitmapScaled(context, R.drawable.tex_forest_floor_1797607978395, 512)
             ?: synthesizeFloorFallback(256)
+        val floorNorBmp = loadAssetBitmap(context, "textures/forest_floor_nor.jpg")
         val roadBmp = loadBitmapScaled(context, R.drawable.img_road_asphalt_1797694808635, 512)
             ?: synthesizeRoadAsphaltFallback(256)
-        val shoulderBmp = loadBitmapScaled(context, R.drawable.img_road_shoulder_1797694808603, 512)
+        val shoulderBmp = loadAssetBitmap(context, "textures/mud_leaves_diff.jpg")
+            ?: loadBitmapScaled(context, R.drawable.img_road_shoulder_1797694808603, 512)
             ?: synthesizeShoulderFallback(256)
+        val shoulderNorBmp = loadAssetBitmap(context, "textures/mud_leaves_nor.jpg")
         val foliageRaw = loadBitmapScaled(context, R.drawable.tex_forest_foliage_1797607979788, 512)
             ?: synthesizeFoliageFallback(256)
         val fernRaw = loadBitmapScaled(context, R.drawable.tex_forest_fern_1797607991663, 512)
@@ -70,16 +76,28 @@ object PbrTextureFactory {
         val fernCutout = applyBlackKeyCutout(fernRaw, thresholdLow = 0.055f, thresholdHigh = 0.16f, purifyGreen = true)
 
         val barkAlbedo = uploadBitmap(barkBmp, repeat = true)
-        val barkNormalRough = buildNormalRoughTexture(barkBmp, strength = 2.6f, baseRough = 0.92f, roughVariance = -0.14f, repeat = true)
+        val barkNormalRough = if (barkNorBmp != null) {
+            uploadNormalWithRough(barkNorBmp, defaultRough = 0.90f, repeat = true)
+        } else {
+            buildNormalRoughTexture(barkBmp, strength = 2.6f, baseRough = 0.92f, roughVariance = -0.14f, repeat = true)
+        }
 
         val groundAlbedo = uploadBitmap(floorBmp, repeat = true)
-        val groundNormalRough = buildNormalRoughTexture(floorBmp, strength = 2.1f, baseRough = 0.88f, roughVariance = -0.18f, repeat = true)
+        val groundNormalRough = if (floorNorBmp != null) {
+            uploadNormalWithRough(floorNorBmp, defaultRough = 0.88f, repeat = true)
+        } else {
+            buildNormalRoughTexture(floorBmp, strength = 2.1f, baseRough = 0.88f, roughVariance = -0.18f, repeat = true)
+        }
 
         val roadAlbedo = uploadBitmap(roadBmp, repeat = true)
         val roadNormalRough = buildNormalRoughTexture(roadBmp, strength = 1.85f, baseRough = 0.84f, roughVariance = -0.16f, repeat = true)
 
         val shoulderAlbedo = uploadBitmap(shoulderBmp, repeat = true)
-        val shoulderNormalRough = buildNormalRoughTexture(shoulderBmp, strength = 2.1f, baseRough = 0.91f, roughVariance = -0.12f, repeat = true)
+        val shoulderNormalRough = if (shoulderNorBmp != null) {
+            uploadNormalWithRough(shoulderNorBmp, defaultRough = 0.91f, repeat = true)
+        } else {
+            buildNormalRoughTexture(shoulderBmp, strength = 2.1f, baseRough = 0.91f, roughVariance = -0.12f, repeat = true)
+        }
 
         val foliageAlbedo = uploadBitmap(foliageCutout, repeat = false)
         val foliageNormalRough = buildNormalRoughTexture(foliageCutout, strength = 1.5f, baseRough = 0.62f, roughVariance = 0.10f, repeat = false)
@@ -103,9 +121,15 @@ object PbrTextureFactory {
         val woodPlankAlbedo = uploadBitmap(woodBmp, repeat = true)
         val woodPlankNormalRough = buildNormalRoughTexture(woodBmp, strength = 2.3f, baseRough = 0.88f, roughVariance = -0.16f, repeat = true)
 
-        val stoneBmp = synthesizeStoneBlock(256)
+        val stoneBmp = loadAssetBitmap(context, "textures/mossy_rock_diff.jpg")
+            ?: synthesizeStoneBlock(256)
+        val stoneNorBmp = loadAssetBitmap(context, "textures/mossy_rock_nor.jpg")
         val stoneCurbAlbedo = uploadBitmap(stoneBmp, repeat = true)
-        val stoneCurbNormalRough = buildNormalRoughTexture(stoneBmp, strength = 2.5f, baseRough = 0.90f, roughVariance = -0.16f, repeat = true)
+        val stoneCurbNormalRough = if (stoneNorBmp != null) {
+            uploadNormalWithRough(stoneNorBmp, defaultRough = 0.88f, repeat = true)
+        } else {
+            buildNormalRoughTexture(stoneBmp, strength = 2.5f, baseRough = 0.90f, roughVariance = -0.16f, repeat = true)
+        }
 
         val metalBmp = synthesizeBrushedMetal(256)
         val paintedMetalAlbedo = uploadBitmap(metalBmp, repeat = true)
@@ -117,9 +141,12 @@ object PbrTextureFactory {
         val coinNormalRough = buildNormalRoughTexture(coinHeightBmp, strength = 3.2f, baseRough = 0.28f, roughVariance = 0.22f, repeat = false)
 
         barkBmp.recycle()
+        barkNorBmp?.recycle()
         floorBmp.recycle()
+        floorNorBmp?.recycle()
         roadBmp.recycle()
         shoulderBmp.recycle()
+        shoulderNorBmp?.recycle()
         foliageRaw.recycle()
         fernRaw.recycle()
         foliageCutout.recycle()
@@ -129,6 +156,7 @@ object PbrTextureFactory {
         roofBmp.recycle()
         woodBmp.recycle()
         stoneBmp.recycle()
+        stoneNorBmp?.recycle()
         metalBmp.recycle()
         coinAlbedoBmp.recycle()
         coinHeightBmp.recycle()
@@ -175,6 +203,50 @@ object PbrTextureFactory {
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        safeGenerateMipmaps(minFilterFallback = GLES20.GL_LINEAR)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        return id
+    }
+
+    private fun loadAssetBitmap(context: Context?, assetPath: String): Bitmap? {
+        if (context == null) return null
+        return try {
+            context.assets.open(assetPath).use { stream ->
+                val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                BitmapFactory.decodeStream(stream, null, opts)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun uploadNormalWithRough(src: Bitmap, defaultRough: Float, repeat: Boolean): Int {
+        val w = src.width
+        val h = src.height
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        val alphaByte = (defaultRough.coerceIn(0.15f, 0.98f) * 255f).toInt().toByte()
+        val out = ByteArray(w * h * 4)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val o = i * 4
+            out[o] = ((c ushr 16) and 0xFF).toByte()
+            out[o + 1] = ((c ushr 8) and 0xFF).toByte()
+            out[o + 2] = (c and 0xFF).toByte()
+            out[o + 3] = alphaByte
+        }
+        val buf = ByteBuffer.allocateDirect(out.size).order(ByteOrder.nativeOrder()).put(out)
+        buf.position(0)
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        val id = ids[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
+        val wrap = if (repeat) GLES20.GL_REPEAT else GLES20.GL_CLAMP_TO_EDGE
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, wrap)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, wrap)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
         safeGenerateMipmaps(minFilterFallback = GLES20.GL_LINEAR)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
         return id

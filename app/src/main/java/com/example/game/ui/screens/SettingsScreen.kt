@@ -6,17 +6,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
@@ -36,6 +41,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.data.PlayerProfileEntity
@@ -69,6 +76,7 @@ import com.example.ui.theme.CrimsonImpact
 import com.example.ui.theme.ForestNight
 import com.example.ui.theme.ForestVoid
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     profile: PlayerProfileEntity,
@@ -112,11 +120,16 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(ForestVoid.copy(alpha = 0.96f))
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 22.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Header with spacious back arrow, wrapping title, and clearly visible Close button
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 780.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconButton(
                 onClick = onBack,
@@ -124,35 +137,68 @@ fun SettingsScreen(
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.action_back),
                     tint = MaterialTheme.colorScheme.onBackground
                 )
             }
-            Spacer(Modifier.width(8.dp))
             Text(
                 text = stringResource(R.string.settings_title).uppercase(),
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            OutlinedButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_close_button"),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Close",
+                    softWrap = false
+                )
+            }
         }
 
         Spacer(Modifier.height(10.dp))
 
-        Row(
+        // One clean, unified scrollable settings surface — zero cramped side-by-side clipping
+        Surface(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 780.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = ForestNight,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.34f))
         ) {
-            // Left column: Weather, Audio Mode & Controls
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .testTag("settings_scroll_container")
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                SettingsCard(title = stringResource(R.string.settings_section_weather)) {
-                    Row(
+                // Weather
+                UnifiedSettingBlock(
+                    label = stringResource(R.string.settings_section_weather),
+                    description = selectedWeather.subtitle
+                ) {
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         WeatherMode.entries.forEach { weather ->
                             FilterChip(
@@ -162,28 +208,34 @@ fun SettingsScreen(
                                     Icon(
                                         weatherIcon(weather),
                                         contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 },
-                                label = { Text(weather.displayName, maxLines = 1) },
+                                label = {
+                                    Text(
+                                        text = weather.displayName,
+                                        softWrap = true
+                                    )
+                                },
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("weather_mode_${weather.id}")
                             )
                         }
                     }
-                    Text(
-                        text = selectedWeather.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
 
-                SettingsCard(title = stringResource(R.string.settings_section_lighting)) {
-                    Row(
+                SettingsDivider()
+
+                // Lighting (Day / Night)
+                UnifiedSettingBlock(
+                    label = stringResource(R.string.settings_section_lighting),
+                    description = selectedTimeOfDay.subtitle
+                ) {
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         TimeOfDayMode.entries.forEach { lighting ->
                             FilterChip(
@@ -193,28 +245,34 @@ fun SettingsScreen(
                                     Icon(
                                         timeOfDayIcon(lighting),
                                         contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 },
-                                label = { Text(lighting.displayName, maxLines = 1) },
+                                label = {
+                                    Text(
+                                        text = lighting.displayName,
+                                        softWrap = true
+                                    )
+                                },
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("lighting_chip_${lighting.id}")
                             )
                         }
                     }
-                    Text(
-                        text = selectedTimeOfDay.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
 
-                SettingsCard(title = stringResource(R.string.settings_section_audio)) {
-                    Row(
+                SettingsDivider()
+
+                // Audio
+                UnifiedSettingBlock(
+                    label = stringResource(R.string.settings_section_audio),
+                    description = selectedAudioMode.subtitle
+                ) {
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         AudioMode.entries.forEach { mode ->
                             FilterChip(
@@ -224,80 +282,81 @@ fun SettingsScreen(
                                     Icon(
                                         if (mode == AudioMode.RELAX) Icons.Filled.Spa else Icons.Filled.MusicNote,
                                         contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 },
-                                label = { Text(mode.displayName) },
+                                label = {
+                                    Text(
+                                        text = mode.displayName,
+                                        softWrap = true
+                                    )
+                                },
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("audio_mode_${mode.id}")
                             )
                         }
                     }
-                    Text(
-                        text = selectedAudioMode.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+
+                    SettingsToggleRow(
+                        label = stringResource(R.string.settings_music_label),
+                        checked = profile.musicEnabled,
+                        onCheckedChange = onMusicEnabledChange,
+                        switchTestTag = "settings_music_switch"
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(stringResource(R.string.settings_music_label), style = MaterialTheme.typography.bodyLarge)
-                        Switch(
-                            checked = profile.musicEnabled,
-                            onCheckedChange = onMusicEnabledChange,
-                            modifier = Modifier.testTag("settings_music_switch")
-                        )
-                    }
                     Text(
-                        "${stringResource(R.string.settings_music_volume)}: ${(profile.musicVolume * 100).toInt()}%",
+                        text = "${stringResource(R.string.settings_music_volume)}: ${(profile.musicVolume * 100).toInt()}%",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Slider(
                         value = profile.musicVolume,
                         onValueChange = onMusicVolumeChange,
-                        enabled = profile.musicEnabled
+                        enabled = profile.musicEnabled,
+                        modifier = Modifier.fillMaxWidth()
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(stringResource(R.string.settings_sfx_label), style = MaterialTheme.typography.bodyLarge)
-                        Switch(
-                            checked = profile.sfxEnabled,
-                            onCheckedChange = onSfxEnabledChange,
-                            modifier = Modifier.testTag("settings_sfx_switch")
-                        )
-                    }
+                    SettingsToggleRow(
+                        label = stringResource(R.string.settings_sfx_label),
+                        checked = profile.sfxEnabled,
+                        onCheckedChange = onSfxEnabledChange,
+                        switchTestTag = "settings_sfx_switch"
+                    )
                     Text(
-                        "${stringResource(R.string.settings_sfx_volume)}: ${(profile.sfxVolume * 100).toInt()}%",
+                        text = "${stringResource(R.string.settings_sfx_volume)}: ${(profile.sfxVolume * 100).toInt()}%",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Slider(
                         value = profile.sfxVolume,
                         onValueChange = onSfxVolumeChange,
-                        enabled = profile.sfxEnabled
+                        enabled = profile.sfxEnabled,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                SettingsCard(title = stringResource(R.string.settings_section_controls)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsDivider()
+
+                // Controls
+                UnifiedSettingBlock(label = stringResource(R.string.settings_section_controls)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         ControlMode.entries.forEach { mode ->
                             FilterChip(
                                 selected = selectedControl == mode,
                                 onClick = { onControlModeChange(mode) },
-                                label = { Text(mode.label) },
+                                label = {
+                                    Text(
+                                        text = mode.label,
+                                        softWrap = true
+                                    )
+                                },
                                 enabled = mode == ControlMode.BUTTONS || isGyroAvailable,
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("control_mode_${mode.id}")
                             )
                         }
@@ -310,39 +369,51 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.secondary
                         )
                     } else {
-                        Spacer(Modifier.height(6.dp))
                         Text(
-                            "${stringResource(R.string.settings_gyro_sensitivity)}: ${String.format("%.2fx", profile.gyroSensitivity)}",
+                            text = "${stringResource(R.string.settings_gyro_sensitivity)}: ${String.format("%.2fx", profile.gyroSensitivity)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Slider(
                             value = profile.gyroSensitivity,
                             onValueChange = onGyroSensitivityChange,
-                            valueRange = 0.5f..2.5f
+                            valueRange = 0.5f..2.5f,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedButton(
                                 onClick = onRecalibrateGyro,
-                                modifier = Modifier.height(48.dp).testTag("settings_recalibrate_gyro")
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_recalibrate_gyro")
                             ) {
-                                Icon(Icons.Filled.ScreenRotation, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.settings_gyro_calibrate))
+                                Icon(
+                                    Icons.Filled.ScreenRotation,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_gyro_calibrate),
+                                    softWrap = true
+                                )
                             }
                             Surface(
-                                modifier = Modifier.width(100.dp).height(14.dp),
+                                modifier = Modifier
+                                    .width(112.dp)
+                                    .height(14.dp),
                                 shape = RoundedCornerShape(50),
                                 color = ForestVoid
                             ) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Box(
                                         modifier = Modifier
-                                            .offset(x = (liveGyroTilt.coerceIn(-1f, 1f) * 38f).dp)
+                                            .offset(x = (liveGyroTilt.coerceIn(-1f, 1f) * 36f).dp)
                                             .size(14.dp, 8.dp)
                                             .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50))
                                     )
@@ -358,59 +429,82 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
 
-            // Right column: Graphics, Themes, Player & Other
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                SettingsCard(title = stringResource(R.string.settings_section_graphics)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsDivider()
+
+                // Graphics
+                UnifiedSettingBlock(label = stringResource(R.string.settings_section_graphics)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         GraphicsQuality.entries.forEach { quality ->
                             FilterChip(
                                 selected = selectedQuality == quality,
                                 onClick = { onGraphicsQualityChange(quality) },
-                                label = { Text(quality.label) },
+                                label = {
+                                    Text(
+                                        text = quality.label,
+                                        softWrap = true
+                                    )
+                                },
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("graphics_${quality.id}")
                             )
                         }
                     }
                 }
 
-                SettingsCard(title = stringResource(R.string.settings_section_themes)) {
+                SettingsDivider()
+
+                // Worlds / Theme
+                UnifiedSettingBlock(label = stringResource(R.string.settings_section_themes)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(currentTheme.displayName, style = MaterialTheme.typography.titleMedium)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
-                                currentTheme.subtitle,
+                                text = currentTheme.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = currentTheme.subtitle,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
                         Button(
                             onClick = onOpenThemes,
-                            modifier = Modifier.height(48.dp).testTag("settings_open_themes")
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_open_themes")
                         ) {
-                            Icon(Icons.Filled.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Choose")
+                            Icon(
+                                Icons.Filled.Palette,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(text = "Choose World", softWrap = true)
                         }
                     }
                 }
 
-                SettingsCard(title = stringResource(R.string.settings_section_player)) {
+                SettingsDivider()
+
+                // Player Profile & Stats
+                UnifiedSettingBlock(label = stringResource(R.string.settings_section_player)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedTextField(
@@ -418,76 +512,102 @@ fun SettingsScreen(
                             onValueChange = { if (it.length <= 24) editableName = it },
                             label = { Text(stringResource(R.string.settings_player_name)) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("settings_player_name_input")
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_player_name_input")
                         )
                         Button(
                             onClick = { onUpdatePlayerName(editableName) },
-                            modifier = Modifier.height(52.dp).testTag("settings_save_name_button")
+                            modifier = Modifier
+                                .heightIn(min = 52.dp)
+                                .testTag("settings_save_name_button")
                         ) {
-                            Text("Save")
+                            Text(text = "Save", softWrap = false)
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "Personal Best: ${profile.personalBest}  •  Runs: ${profile.totalGamesPlayed}",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(
                             onClick = onOpenHistory,
-                            modifier = Modifier.height(48.dp).testTag("settings_open_history")
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_open_history")
                         ) {
-                            Icon(Icons.Filled.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Stats & History")
+                            Icon(
+                                Icons.Filled.BarChart,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(text = "Stats & History", softWrap = true)
                         }
                     }
                 }
 
-                SettingsCard(title = stringResource(R.string.settings_section_other)) {
-                    Row(
+                SettingsDivider()
+
+                // Information & Reset
+                UnifiedSettingBlock(label = stringResource(R.string.settings_section_other)) {
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = { showAboutDialog = true },
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("About", maxLines = 1)
+                            Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = "About", softWrap = true)
                         }
                         OutlinedButton(
                             onClick = { showCreditsDialog = true },
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_credits_button")
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_credits_button")
                         ) {
-                            Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Credits", maxLines = 1)
+                            Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = "Credits", softWrap = true)
                         }
                         OutlinedButton(
                             onClick = { showPrivacyDialog = true },
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Icon(Icons.Filled.PrivacyTip, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Privacy", maxLines = 1)
+                            Icon(Icons.Filled.PrivacyTip, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = "Privacy", softWrap = true)
                         }
                     }
                     OutlinedButton(
                         onClick = { showResetConfirm = true },
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_reset_button"),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_reset_button"),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonImpact),
                         border = BorderStroke(1.dp, CrimsonImpact.copy(alpha = 0.6f))
                     ) {
-                        Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_reset_progress))
+                        Icon(
+                            Icons.Filled.DeleteForever,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.settings_reset_progress),
+                            softWrap = true
+                        )
                     }
                 }
             }
@@ -506,13 +626,18 @@ fun SettingsScreen(
                         onResetProgress()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonImpact, contentColor = Color.White),
-                    modifier = Modifier.testTag("settings_reset_confirm_button")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_reset_confirm_button")
                 ) {
                     Text("Reset")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetConfirm = false }) {
+                TextButton(
+                    onClick = { showResetConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Cancel")
                 }
             }
@@ -523,9 +648,18 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
             title = { Text(stringResource(R.string.settings_about_title)) },
-            text = { Text(stringResource(R.string.settings_about_body)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.settings_about_body))
+                }
+            },
             confirmButton = {
-                TextButton(onClick = { showAboutDialog = false }) { Text("Close") }
+                TextButton(
+                    onClick = { showAboutDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Close")
+                }
             }
         )
     }
@@ -534,9 +668,18 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showPrivacyDialog = false },
             title = { Text(stringResource(R.string.settings_privacy_title)) },
-            text = { Text(stringResource(R.string.settings_privacy_body)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.settings_privacy_body))
+                }
+            },
             confirmButton = {
-                TextButton(onClick = { showPrivacyDialog = false }) { Text("Close") }
+                TextButton(
+                    onClick = { showPrivacyDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Close")
+                }
             }
         )
     }
@@ -554,33 +697,75 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showCreditsDialog = false }) { Text("Close") }
+                TextButton(
+                    onClick = { showCreditsDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Close")
+                }
             }
         )
     }
 }
 
 @Composable
-private fun SettingsCard(
-    title: String,
+private fun UnifiedSettingBlock(
+    label: String,
+    description: String? = null,
     content: @Composable () -> Unit
 ) {
-    Surface(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = ForestNight,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.34f))
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Text(
+            text = label.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary
+        )
+        content()
+        if (!description.isNullOrBlank()) {
             Text(
-                text = title.uppercase(),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            content()
         }
     }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    switchTestTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(switchTestTag)
+        )
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+    )
 }

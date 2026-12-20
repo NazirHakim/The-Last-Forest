@@ -22,27 +22,62 @@ data class RunnerPoseAngles(
     val packBobY: Float,
     val packSwayDeg: Float,
     val torsoBankDeg: Float = 0f,
-    val torsoYawDeg: Float = 0f
+    val torsoYawDeg: Float = 0f,
+    val headPitchCompDeg: Float = 0f,
+    val headYawCompDeg: Float = 0f,
+    val leftAnkleDeg: Float = 0f,
+    val rightAnkleDeg: Float = 0f,
+    val packLagPitchDeg: Float = 0f
 )
 
 /**
- * Pure kinematics solver for the original small hooded runner moving AWAY from the camera
+ * Pure kinematics solver for a natural athletic human runner moving AWAY from the camera
  * toward +Z with +Y up.
  *
  * OpenGL right-hand rotation around +X (which points screen-left from behind the runner):
  *   y' = y * cos(a) - z * sin(a)
  *   z' = y * sin(a) + z * cos(a)
  *
- * Enforcing:
- * - torsoLeanDeg > 0f  (subtle forward athletic lean into the run)
- * - elbowDeg     < 0f  (forearms bend forward toward +Z)
- * - kneeDeg     >= 0f  (shins bend backward so heels kick up toward the camera)
+ * Key natural-motion properties:
+ * - Subtle left/right human asymmetry (avoids mechanical mirroring)
+ * - Rounded harmonic flight-to-stance vertical bounce (no sharp abs(cos) cusps)
+ * - Phase-lagged elbow pump & knee recovery with heel-lift / toe-off ankle angles
+ * - Head stabilization counter-pitch / counter-yaw toward the trail horizon
+ * - Tightly coupled backpack inertia bounce & pitch lag
  */
 object YoungRunnerKinematics {
     const val BASE_HIP_Y = 0.60f
     const val THIGH_LEN = 0.28f
     const val SHIN_LEN = 0.28f
     const val SOLE_OFFSET_Y = -0.04f
+
+    fun blend(from: RunnerPoseAngles, to: RunnerPoseAngles, alpha: Float): RunnerPoseAngles {
+        val a = alpha.coerceIn(0f, 1f)
+        val s = a * a * (3f - 2f * a)
+        fun l(x: Float, y: Float): Float = x + (y - x) * s
+        return RunnerPoseAngles(
+            hipY = l(from.hipY, to.hipY),
+            torsoLeanDeg = l(from.torsoLeanDeg, to.torsoLeanDeg),
+            torsoTwistDeg = l(from.torsoTwistDeg, to.torsoTwistDeg),
+            leftShoulderDeg = l(from.leftShoulderDeg, to.leftShoulderDeg),
+            leftElbowDeg = l(from.leftElbowDeg, to.leftElbowDeg),
+            rightShoulderDeg = l(from.rightShoulderDeg, to.rightShoulderDeg),
+            rightElbowDeg = l(from.rightElbowDeg, to.rightElbowDeg),
+            leftHipDeg = l(from.leftHipDeg, to.leftHipDeg),
+            leftKneeDeg = l(from.leftKneeDeg, to.leftKneeDeg),
+            rightHipDeg = l(from.rightHipDeg, to.rightHipDeg),
+            rightKneeDeg = l(from.rightKneeDeg, to.rightKneeDeg),
+            packBobY = l(from.packBobY, to.packBobY),
+            packSwayDeg = l(from.packSwayDeg, to.packSwayDeg),
+            torsoBankDeg = l(from.torsoBankDeg, to.torsoBankDeg),
+            torsoYawDeg = l(from.torsoYawDeg, to.torsoYawDeg),
+            headPitchCompDeg = l(from.headPitchCompDeg, to.headPitchCompDeg),
+            headYawCompDeg = l(from.headYawCompDeg, to.headYawCompDeg),
+            leftAnkleDeg = l(from.leftAnkleDeg, to.leftAnkleDeg),
+            rightAnkleDeg = l(from.rightAnkleDeg, to.rightAnkleDeg),
+            packLagPitchDeg = l(from.packLagPitchDeg, to.packLagPitchDeg)
+        )
+    }
 
     fun solve(runCycle: Float, isDying: Boolean, deathProgress: Float): RunnerPoseAngles {
         return solve(
@@ -68,70 +103,88 @@ object YoungRunnerKinematics {
         isIdle: Boolean = false
     ): RunnerPoseAngles {
         val turnNorm = (lateralVelocity / 12.8f).coerceIn(-1f, 1f)
-        val torsoBank = turnNorm * 11.5f
-        val torsoYaw = turnNorm * 9.0f
+        val torsoBank = turnNorm * 10.5f
+        val torsoYaw = turnNorm * 8.5f
 
         if (isDying) {
             val p = deathProgress.coerceIn(0f, 1f)
+            val ease = p * p * (3f - 2f * p)
             return RunnerPoseAngles(
-                hipY = (BASE_HIP_Y - p * 0.40f).coerceAtLeast(0.18f),
-                torsoLeanDeg = 16f + p * 68f,
-                torsoTwistDeg = p * 12f,
-                leftShoulderDeg = -32f - p * 28f,
-                leftElbowDeg = -45f,
-                rightShoulderDeg = -20f - p * 35f,
-                rightElbowDeg = -40f,
-                leftHipDeg = 22f,
-                leftKneeDeg = 32f,
-                rightHipDeg = -18f,
-                rightKneeDeg = 24f,
+                hipY = (BASE_HIP_Y - ease * 0.40f).coerceAtLeast(0.18f),
+                torsoLeanDeg = 15f + ease * 68f,
+                torsoTwistDeg = ease * 14f,
+                leftShoulderDeg = -32f - ease * 28f,
+                leftElbowDeg = -45f - ease * 10f,
+                rightShoulderDeg = -18f - ease * 36f,
+                rightElbowDeg = -38f - ease * 14f,
+                leftHipDeg = 22f + ease * 8f,
+                leftKneeDeg = 32f + ease * 12f,
+                rightHipDeg = -18f - ease * 6f,
+                rightKneeDeg = 24f + ease * 14f,
                 packBobY = 0f,
-                packSwayDeg = p * 0.8f,
-                torsoBankDeg = torsoBank * (1f - p),
-                torsoYawDeg = 0f
+                packSwayDeg = ease * 0.8f,
+                torsoBankDeg = torsoBank * (1f - ease),
+                torsoYawDeg = 0f,
+                headPitchCompDeg = -ease * 12f,
+                headYawCompDeg = -ease * 8f,
+                leftAnkleDeg = 14f * ease,
+                rightAnkleDeg = -10f * ease,
+                packLagPitchDeg = ease * 4.5f
             )
         }
 
         if (isSliding) {
             // Low athletic slide/duck under overhanging vines & branches
             val wave = sin(slideProgress * PI.toFloat()).coerceIn(0f, 1f)
+            val lean = -24f * wave + 11f * (1f - wave)
             return RunnerPoseAngles(
                 hipY = BASE_HIP_Y - 0.28f * wave - 0.08f,
-                torsoLeanDeg = -26f * wave + 12f * (1f - wave),
-                torsoTwistDeg = 5f,
+                torsoLeanDeg = lean,
+                torsoTwistDeg = 5.5f * wave,
                 leftShoulderDeg = 22f,
                 leftElbowDeg = -70f,
                 rightShoulderDeg = -18f,
                 rightElbowDeg = -78f,
                 leftHipDeg = -64f,
-                leftKneeDeg = 18f,
+                leftKneeDeg = 20f,
                 rightHipDeg = -22f,
                 rightKneeDeg = 82f,
                 packBobY = 0f,
                 packSwayDeg = 0f,
                 torsoBankDeg = torsoBank * 0.6f,
-                torsoYawDeg = torsoYaw * 0.4f
+                torsoYawDeg = torsoYaw * 0.4f,
+                headPitchCompDeg = -lean * 0.48f,
+                headYawCompDeg = -torsoYaw * 0.4f,
+                leftAnkleDeg = 18f * wave,
+                rightAnkleDeg = -16f * wave,
+                packLagPitchDeg = -2.2f * wave
             )
         }
 
         if (isJumping) {
-            // Dynamic tucked athletic jump with pumped arms
+            // Dynamic tucked athletic jump with pumped arms & slight airborne flutter
+            val airWobble = sin(runCycle * 0.8f)
             return RunnerPoseAngles(
-                hipY = BASE_HIP_Y + 0.08f,
-                torsoLeanDeg = 22f,
-                torsoTwistDeg = 4f,
-                leftShoulderDeg = -54f,
+                hipY = BASE_HIP_Y + 0.07f + airWobble * 0.01f,
+                torsoLeanDeg = 20f + airWobble * 1.5f,
+                torsoTwistDeg = 4f + airWobble * 1.5f,
+                leftShoulderDeg = -52f + airWobble * 5f,
                 leftElbowDeg = -96f,
-                rightShoulderDeg = 28f,
-                rightElbowDeg = -92f,
-                leftHipDeg = -52f,
+                rightShoulderDeg = 26f - airWobble * 5f,
+                rightElbowDeg = -90f,
+                leftHipDeg = -50f,
                 leftKneeDeg = 76f,
-                rightHipDeg = 18f,
+                rightHipDeg = 16f,
                 rightKneeDeg = 48f,
                 packBobY = 0.004f,
-                packSwayDeg = 0f,
+                packSwayDeg = airWobble * 0.35f,
                 torsoBankDeg = torsoBank * 0.85f,
-                torsoYawDeg = torsoYaw * 0.7f
+                torsoYawDeg = torsoYaw * 0.7f,
+                headPitchCompDeg = -11f,
+                headYawCompDeg = -torsoYaw * 0.45f,
+                leftAnkleDeg = 16f,
+                rightAnkleDeg = -22f,
+                packLagPitchDeg = 3.2f
             )
         }
 
@@ -143,52 +196,73 @@ object YoungRunnerKinematics {
         // Idle gentle breathing cadence when on Home/Onboarding preview before starting run
         if (isIdle && abs(lateralVelocity) < 0.1f) {
             val breath = sin(runCycle * 0.65f)
+            val sway = sin(runCycle * 0.42f)
             return RunnerPoseAngles(
-                hipY = BASE_HIP_Y + abs(breath) * 0.012f,
-                torsoLeanDeg = 9.5f + breath * 1.4f,
-                torsoTwistDeg = sin(runCycle * 0.45f) * 2.4f,
-                leftShoulderDeg = -10f + sin(runCycle * 0.65f) * 7f,
-                leftElbowDeg = -72f - breath * 4f,
-                rightShoulderDeg = -10f - sin(runCycle * 0.65f) * 7f,
-                rightElbowDeg = -72f + breath * 4f,
-                leftHipDeg = -6f,
-                leftKneeDeg = 16f,
-                rightHipDeg = 6f,
+                hipY = BASE_HIP_Y + (0.5f - 0.5f * cos(runCycle * 0.65f)) * 0.011f,
+                torsoLeanDeg = 8.4f + breath * 1.1f,
+                torsoTwistDeg = sway * 2.2f,
+                leftShoulderDeg = -9f + breath * 5.5f,
+                leftElbowDeg = -70f - breath * 3.5f,
+                rightShoulderDeg = -11f - breath * 4.8f,
+                rightElbowDeg = -73f + breath * 3.0f,
+                leftHipDeg = -5f,
+                leftKneeDeg = 15f,
+                rightHipDeg = 5.5f,
                 rightKneeDeg = 16f,
-                packBobY = breath * 0.002f,
-                packSwayDeg = 0f,
+                packBobY = breath * 0.0018f,
+                packSwayDeg = sway * 0.2f,
                 torsoBankDeg = 0f,
-                torsoYawDeg = 0f
+                torsoYawDeg = 0f,
+                headPitchCompDeg = -breath * 0.9f,
+                headYawCompDeg = -sway * 1.8f,
+                leftAnkleDeg = 2f,
+                rightAnkleDeg = -2f,
+                packLagPitchDeg = 0f
             )
         }
 
         // Sprint ratio smoothly increases forward lean, stride length, and arm pump from Speed 1..6
         val sprint = ((forwardSpeed - 12.8f) / 15.7f).coerceIn(0f, 1f)
-        val strideAmp = 37f + sprint * 11f
-        val armAmp = 31f + sprint * 13f
+        val strideAmp = 36f + sprint * 11.5f
+        val armAmp = 32f + sprint * 13.5f
 
-        val stride = sin(runCycle)
-        val oppStride = -stride
-        val bounce = abs(cos(runCycle)) * (0.044f + sprint * 0.012f) - landCurve * 0.11f
+        // Slight human left/right asymmetry (prevents robotic mirror symmetry)
+        val rPhase = runCycle
+        val lPhase = runCycle + PI.toFloat() + 0.045f
+        val rStride = sin(rPhase)
+        val lStride = sin(lPhase)
 
-        val rightHip = -stride * strideAmp - landCurve * 16f
-        val leftHip = -oppStride * strideAmp - landCurve * 16f
+        // Smooth rounded vertical flight-to-stance wave (no sharp abs(cos) cusp!)
+        val flightWave = (0.5f - 0.5f * cos(runCycle * 2f - 0.35f))
+        val bounce = flightWave * (0.036f + sprint * 0.011f) - landCurve * 0.105f
 
-        val rightBackDrive = max(0f, -cos(runCycle - 0.55f))
-        val leftBackDrive = max(0f, -cos(runCycle + PI.toFloat() - 0.55f))
-        val rightKnee = (12f + rightBackDrive * (66f + sprint * 12f) + landCurve * 34f).coerceAtMost(105f)
-        val leftKnee = (12f + leftBackDrive * (66f + sprint * 12f) + landCurve * 34f).coerceAtMost(105f)
+        // Natural hip swing with subtle drive/recovery asymmetry
+        val rightHip = -(rStride * strideAmp + 0.12f * strideAmp * sin(rPhase * 2f)) - landCurve * 15f
+        val leftHip = -(lStride * (strideAmp * 0.97f) + 0.11f * strideAmp * sin(lPhase * 2f)) - landCurve * 15f
 
-        val rightShoulder = stride * armAmp - (6f + sprint * 5f)
-        val leftShoulder = oppStride * armAmp - (6f + sprint * 5f)
+        // Knee bends sharply during heel-lift recovery, straightens on reach/push-off
+        val rRecovery = max(0f, -cos(rPhase - 0.58f))
+        val lRecovery = max(0f, -cos(lPhase - 0.58f))
+        val rightKnee = (10f + rRecovery * (68f + sprint * 13f) + landCurve * 34f).coerceAtMost(106f)
+        val leftKnee = (11f + lRecovery * (65f + sprint * 13f) + landCurve * 34f).coerceAtMost(106f)
 
-        val rightElbow = -84f - max(0f, -stride) * (18f + sprint * 10f)
-        val leftElbow = -84f - max(0f, -oppStride) * (18f + sprint * 10f)
+        // Ankle heel-strike dorsiflexion & toe-off plantarflexion
+        val rightAnkle = cos(rPhase + 0.45f) * (16f + sprint * 6f)
+        val leftAnkle = cos(lPhase + 0.45f) * (16f + sprint * 6f)
+
+        // Opposite arm drive with slight elbow phase lag for fluid athletic swing
+        val rightShoulder = rStride * armAmp - (6.5f + sprint * 4.5f)
+        val leftShoulder = lStride * (armAmp * 0.96f) - (6.0f + sprint * 4.5f)
+        val rightElbow = -82f - max(0f, -sin(rPhase - 0.36f)) * (20f + sprint * 11f)
+        val leftElbow = -85f - max(0f, -sin(lPhase - 0.36f)) * (19f + sprint * 10f)
+
+        val torsoLean = 13.8f + sprint * 9.2f + flightWave * 1.8f + landCurve * 8.5f
+        val torsoTwist = rStride * (5.6f + sprint * 2.8f) + torsoYaw
 
         return RunnerPoseAngles(
             hipY = (BASE_HIP_Y + bounce).coerceAtLeast(0.46f),
-            torsoLeanDeg = 14.5f + sprint * 9.5f + abs(stride) * 2.2f + landCurve * 9f,
-            torsoTwistDeg = stride * (5.2f + sprint * 2.8f) + torsoYaw,
+            torsoLeanDeg = torsoLean,
+            torsoTwistDeg = torsoTwist,
             leftShoulderDeg = leftShoulder,
             leftElbowDeg = leftElbow,
             rightShoulderDeg = rightShoulder,
@@ -197,11 +271,17 @@ object YoungRunnerKinematics {
             leftKneeDeg = leftKnee,
             rightHipDeg = rightHip,
             rightKneeDeg = rightKnee,
-            // Tightly torso-locked backpack (tiny realistic vertical cushion, ZERO clipping!)
-            packBobY = sin(runCycle * 2f - 0.45f) * 0.0045f,
-            packSwayDeg = cos(runCycle) * 0.72f,
+            // Tightly torso-locked backpack with slight vertical & pitch lag
+            packBobY = sin(runCycle * 2f - 0.65f) * 0.0046f,
+            packSwayDeg = cos(runCycle - 0.3f) * 0.72f,
             torsoBankDeg = torsoBank,
-            torsoYawDeg = torsoYaw
+            torsoYawDeg = torsoYaw,
+            // Stabilize head ~60% against torso twist/lean so gaze tracks cleanly forward
+            headPitchCompDeg = -(torsoLean - 12f) * 0.55f,
+            headYawCompDeg = -torsoTwist * 0.62f,
+            leftAnkleDeg = leftAnkle,
+            rightAnkleDeg = rightAnkle,
+            packLagPitchDeg = cos(runCycle * 2f - 0.55f) * 2.2f
         )
     }
 }

@@ -551,6 +551,18 @@ class ShaderProgram {
                         roughness = 0.36;
                     }
                     ao = 0.82 + 0.18 * vColor.g;
+                } else if (uMode == 9) {
+                    // Direct-textured rigged glTF/GLB human character (true embedded PBR skin, eyes, hair & outfit)
+                    vec3 texCol = toLinear(texture2D(uAlbedoMap, vTexCoord).rgb);
+                    vec4 normSample = texture2D(uNormalRoughMap, vTexCoord);
+                    worldN = perturbWorldNormal(baseN, normSample.xyz * 2.0 - 1.0, 0.85);
+                    albedo = texCol * toLinear(uPrimaryColor);
+                    if (uSnowAmount > 0.01 && worldN.y > 0.62) {
+                        float frost = smoothstep(0.62, 0.94, worldN.y) * uSnowAmount * 0.18;
+                        albedo = mix(albedo, vec3(0.32, 0.39, 0.48), frost);
+                    }
+                    roughness = clamp(uRoughnessScale * mix(1.0, 0.56, uWetness), 0.24, 0.94);
+                    ao = 0.88 + 0.12 * clamp(worldN.y * 0.5 + 0.5, 0.0, 1.0);
                 } else {
                     // Textured PBR architecture, bark, rocks, and embossed metallic gold coins
                     vec3 texCol = toLinear(texture2D(uAlbedoMap, vTexCoord).rgb);
