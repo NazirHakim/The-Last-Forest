@@ -33,6 +33,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-37
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -131,4 +135,4 @@ jobs:
 
             ### Android Installation (Testing Only)
             1. Download `app-debug.apk` from the Assets section below.
-            2. On your Android device (Android 7.0 / API 24 or newer), open the APK and allow unknown app installation if prompted.
+            2. On your Android device (Android 7.0 / API 24 or newer), open the downloaded APK and allow unknown app installation if prompted.
