@@ -70,12 +70,6 @@ For signed release builds, set the following environment variables (never commit
 
 Real gameplay screenshots have not been uploaded yet. See [docs/screenshots/README.md](docs/screenshots/README.md) for the exact target filenames (`gameplay-jungle.png`, `gameplay-snow.png`, `gameplay-character.png`, `game-settings.png`, `game-over.png`) and capture tips.
 
-## iOS Port Preparation
-
-Documentation and architecture analysis for a future Kotlin Multiplatform + native iOS (SwiftUI + Metal) port are available in:
-- [ios/README.md](ios/README.md)
-- [ios/ARCHITECTURE.md](ios/ARCHITECTURE.md)
-
 Store listing draft copy and asset checklists are in [docs/STORE_LISTING.md](docs/STORE_LISTING.md).
 
 ## Bug Reporting & Contributing
