@@ -224,13 +224,13 @@ fun ControlIllustration(
 @Composable
 fun WandererLevelPreview(
     cosmetic: CharacterCosmetic,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier.size(56.dp)
 ) {
     val jacket = Color(cosmetic.cloakHex)
     val pack = Color(cosmetic.scarfHex)
     val aura = Color(cosmetic.lanternHex)
 
-    Canvas(modifier = modifier.size(56.dp)) {
+    Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
 
