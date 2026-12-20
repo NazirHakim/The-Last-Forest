@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -135,12 +136,13 @@ fun HistoryStatsScreen(
                     onClick = onBack,
                     modifier = Modifier
                         .height(48.dp)
+                        .widthIn(min = 92.dp)
                         .testTag("history_close_button"),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Filled.Close, contentDescription = "Close", modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Close")
+                    Text("Close", softWrap = false, maxLines = 1)
                 }
             }
         }
