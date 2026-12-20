@@ -323,6 +323,7 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("shop_coins_balance").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Close").assertIsDisplayed()
         composeTestRule.onNodeWithTag("world_selector_pager").assertIsDisplayed()
         // Advance from World 1 (Dark Highway) -> World 2 (Neon City) -> World 3 (Village Life)
         composeTestRule.onNodeWithTag("world_next_button").performClick()
@@ -436,7 +437,7 @@ class ExampleRobolectricTest {
             val denied = repo.purchaseOrSelectTheme(GameTheme.GREEN_DAYLIGHT)
             assertTrue(denied is ShopPurchaseResult.InsufficientPoints)
 
-            // Pass 3,800 trees -> earn 3,800 Forest Points
+            // Collect 3,800 coins during the run
             val summary = repo.recordCompletedRun(
                 score = 3800,
                 survivalDurationMs = 250_000L,
