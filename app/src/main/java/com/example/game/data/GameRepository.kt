@@ -85,16 +85,18 @@ class GameRepository(private val dao: LastForestDao) {
             )
             return ShopPurchaseResult.EquippedExisting
         }
-        if (current.forestPoints < theme.unlockPointsCost) {
-            return ShopPurchaseResult.InsufficientPoints(theme.unlockPointsCost - current.forestPoints)
+        val availableCoins = current.totalCoins + current.forestPoints
+        if (availableCoins < theme.unlockPointsCost) {
+            return ShopPurchaseResult.InsufficientPoints(theme.unlockPointsCost - availableCoins)
         }
-        val remaining = current.forestPoints - theme.unlockPointsCost
+        val remaining = availableCoins - theme.unlockPointsCost
         unlocked.add(theme.id)
         val updatedCsv = unlocked.joinToString(",")
         val unlockedAchievements = checkThemeCollectorAchievement(current, unlocked.size)
         dao.upsertProfile(
             current.copy(
-                forestPoints = remaining,
+                totalCoins = remaining,
+                forestPoints = 0,
                 selectedThemeId = theme.id,
                 unlockedThemesCsv = updatedCsv,
                 unlockedAchievementsCsv = unlockedAchievements
@@ -116,14 +118,16 @@ class GameRepository(private val dao: LastForestDao) {
             )
             return ShopPurchaseResult.EquippedExisting
         }
-        if (current.forestPoints < cosmetic.unlockPointsCost) {
-            return ShopPurchaseResult.InsufficientPoints(cosmetic.unlockPointsCost - current.forestPoints)
+        val availableCoins = current.totalCoins + current.forestPoints
+        if (availableCoins < cosmetic.unlockPointsCost) {
+            return ShopPurchaseResult.InsufficientPoints(cosmetic.unlockPointsCost - availableCoins)
         }
-        val remaining = current.forestPoints - cosmetic.unlockPointsCost
+        val remaining = availableCoins - cosmetic.unlockPointsCost
         unlocked.add(cosmetic.id)
         dao.upsertProfile(
             current.copy(
-                forestPoints = remaining,
+                totalCoins = remaining,
+                forestPoints = 0,
                 selectedCosmeticId = cosmetic.id,
                 unlockedCosmeticsCsv = unlocked.joinToString(",")
             )
@@ -232,7 +236,6 @@ class GameRepository(private val dao: LastForestDao) {
         val isNewRecord = cleanScore > previousBest
         val newPersonalBest = maxOf(previousBest, cleanScore)
         val newTotalTrees = current.totalTreesPassed + cleanScore
-        val newForestPoints = current.forestPoints + cleanScore + cleanCoins
         val newTotalCoins = current.totalCoins + cleanCoins
         val newTotalGames = current.totalGamesPlayed + 1
         val newLongestSurvival = maxOf(current.longestSurvivalMs, survivalDurationMs)
@@ -262,7 +265,7 @@ class GameRepository(private val dao: LastForestDao) {
             personalBest = newPersonalBest,
             totalGamesPlayed = newTotalGames,
             totalTreesPassed = newTotalTrees,
-            forestPoints = newForestPoints,
+            forestPoints = current.forestPoints,
             totalCoins = newTotalCoins,
             longestSurvivalMs = newLongestSurvival,
             totalTimePlayedMs = newTotalTime,
@@ -291,8 +294,8 @@ class GameRepository(private val dao: LastForestDao) {
             isNewRecord = isNewRecord,
             survivalMs = survivalDurationMs,
             themeUsed = themeUsed,
-            forestPointsEarned = cleanScore + cleanCoins,
-            totalForestPoints = newForestPoints,
+            forestPointsEarned = 0,
+            totalForestPoints = current.forestPoints,
             coinsEarned = cleanCoins,
             totalCoins = newTotalCoins,
             distanceMeters = distanceMeters.coerceAtLeast(0),
