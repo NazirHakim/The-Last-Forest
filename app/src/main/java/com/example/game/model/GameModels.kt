@@ -990,7 +990,7 @@ enum class RunnerEffect(
     EMERALD_FIREFLIES(
         id = "effect_fireflies",
         displayName = "Amber Road Sparks",
-        description = "Warm luminous motes orbiting the runner as you sprint.",
+        description = "Warm amber trail gliding behind you with soft ground streaks.",
         unlockPointsCost = 1200,
         primaryHex = 0xFFFFC163,
         secondaryHex = 0xFFFFE59E
@@ -998,7 +998,7 @@ enum class RunnerEffect(
     SHADOW_TRAIL(
         id = "effect_shadow_trail",
         displayName = "Mist Slipstream",
-        description = "Cool wind wisps streaming behind every sharp dodge.",
+        description = "Cool teal slipstream ribbon flowing through every lane shift.",
         unlockPointsCost = 3500,
         primaryHex = 0xFF80DEEA,
         secondaryHex = 0xFF26A69A
@@ -1006,7 +1006,7 @@ enum class RunnerEffect(
     CYBER_SPARKS(
         id = "effect_cyber_sparks",
         displayName = "Neon Velocity Trail",
-        description = "Bright electric streaks trailing behind your running shoes.",
+        description = "Crisp electric dual-tone ribbon & sleek asphalt speed streaks.",
         unlockPointsCost = 8000,
         primaryHex = 0xFF4AE8FF,
         secondaryHex = 0xFFFF66B8
@@ -1014,7 +1014,7 @@ enum class RunnerEffect(
     GUARDIAN_AURA(
         id = "effect_guardian_aura",
         displayName = "Horizon Aura Ring",
-        description = "Radiant golden-emerald ring & ascending light motes.",
+        description = "Radiant golden-emerald trail paired with a calm ground glow.",
         unlockPointsCost = 18000,
         primaryHex = 0xFFFFD54F,
         secondaryHex = 0xFF56E39F

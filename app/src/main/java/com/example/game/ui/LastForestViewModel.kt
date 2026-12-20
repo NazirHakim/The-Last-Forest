@@ -201,18 +201,6 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val initial = repository.ensureProfileExists()
             syncProfileToSystems(initial)
-            _uiState.value = _uiState.value.copy(
-                isProfileLoaded = true,
-                loadingProgress = 0.25f
-            )
-
-            val steps = 12
-            for (i in 1..steps) {
-                delay(105L)
-                _uiState.value = _uiState.value.copy(
-                    loadingProgress = 0.25f + (i.toFloat() / steps) * 0.75f
-                )
-            }
 
             val startPhase = if (initial.hasCompletedOnboarding) GamePhase.HOME else GamePhase.ONBOARDING
             if (startPhase == GamePhase.ONBOARDING &&
@@ -222,6 +210,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
                 gyroController.startListening()
             }
             _uiState.value = _uiState.value.copy(
+                isProfileLoaded = true,
                 phase = startPhase,
                 loadingProgress = 1f
             )

@@ -390,6 +390,82 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `score icon stays stationary when score changes from single digit to multi digit`() {
+        val scoreState = androidx.compose.runtime.mutableStateOf(1)
+        val distanceState = androidx.compose.runtime.mutableStateOf(4)
+        val coinsState = androidx.compose.runtime.mutableStateOf(1)
+        val renderer = ForestGLRenderer(GameEngine())
+        composeTestRule.setContent {
+            LastForestTheme {
+                GameplayScreen(
+                    phase = GamePhase.PLAYING,
+                    liveScore = scoreState.value,
+                    liveCoins = coinsState.value,
+                    liveDistanceMeters = distanceState.value,
+                    profile = PlayerProfileEntity(personalBest = 90, controlModeId = ControlMode.BUTTONS.id),
+                    isGyroAvailable = false,
+                    liveGyroTilt = 0f,
+                    lastRunSummary = null,
+                    glRenderer = renderer,
+                    onLeftHoldChanged = {},
+                    onRightHoldChanged = {},
+                    onPauseClick = {},
+                    onResumeClick = {},
+                    onRestartClick = {},
+                    onSettingsClick = {},
+                    onHistoryClick = {},
+                    onHomeClick = {},
+                    onToggleSound = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        val scoreIconBefore = composeTestRule.onNodeWithTag("hud_score_icon_container")
+            .fetchSemanticsNode().boundsInRoot
+        val coinTextBefore = composeTestRule.onNodeWithTag("hud_coins")
+            .fetchSemanticsNode().boundsInRoot
+
+        composeTestRule.runOnUiThread {
+            scoreState.value = 999
+            distanceState.value = 999
+            coinsState.value = 99
+        }
+        composeTestRule.waitForIdle()
+
+        val scoreIconAfter = composeTestRule.onNodeWithTag("hud_score_icon_container")
+            .fetchSemanticsNode().boundsInRoot
+        val coinTextAfter = composeTestRule.onNodeWithTag("hud_coins")
+            .fetchSemanticsNode().boundsInRoot
+
+        assertEquals("Score icon left position must not move", scoreIconBefore.left, scoreIconAfter.left, 0.5f)
+        assertEquals("Score icon top position must not move", scoreIconBefore.top, scoreIconAfter.top, 0.5f)
+        assertEquals("Score icon width must stay fixed", scoreIconBefore.width, scoreIconAfter.width, 0.5f)
+        assertEquals("Score icon height must stay fixed", scoreIconBefore.height, scoreIconAfter.height, 0.5f)
+        assertEquals("Coin readout left position must stay stable", coinTextBefore.left, coinTextAfter.left, 0.5f)
+    }
+
+    @Test
+    fun `simplified startup loading screen shows spinner only while actively loading`() {
+        val loadingState = androidx.compose.runtime.mutableStateOf(true)
+        composeTestRule.setContent {
+            LastForestTheme {
+                com.example.game.ui.screens.LoadingScreen(
+                    isLoading = loadingState.value,
+                    theme = GameTheme.DARK_SPOOKY
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("startup_loading_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("startup_loading_indicator").assertIsDisplayed()
+
+        composeTestRule.runOnUiThread { loadingState.value = false }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("startup_loading_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("startup_loading_indicator").assertDoesNotExist()
+    }
+
+    @Test
     fun `texture GL surface view creates as opaque TextureView and surfaces GL diagnostics`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val renderer = ForestGLRenderer(GameEngine(), context)

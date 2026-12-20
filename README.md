@@ -29,7 +29,7 @@ A 3D landscape endless runner for Android built with Kotlin, Jetpack Compose, an
 
 - **Minimum Android Version:** Android 7.0 (API 24)
 - **Target / Compile SDK:** API 37
-- **Current App Version:** `11.0` (`versionCode 11`)
+- **Current App Version:** `13.0` (`versionCode 13`)
 - **Language & UI:** Kotlin, Jetpack Compose (Material 3)
 - **3D Rendering:** OpenGL ES 2.0 + custom GLB/glTF skeletal loader
 - **Local Storage:** AndroidX Room (offline SQLite, schema migrations preserved)
@@ -69,12 +69,6 @@ For signed release builds, set the following environment variables (never commit
 ## Screenshots
 
 Real gameplay screenshots have not been uploaded yet. See [docs/screenshots/README.md](docs/screenshots/README.md) for the exact target filenames (`gameplay-jungle.png`, `gameplay-snow.png`, `gameplay-character.png`, `game-settings.png`, `game-over.png`) and capture tips.
-
-## iOS Port Preparation
-
-Documentation and architecture analysis for a future Kotlin Multiplatform + native iOS (SwiftUI + Metal) port are available in:
-- [ios/README.md](ios/README.md)
-- [ios/ARCHITECTURE.md](ios/ARCHITECTURE.md)
 
 Store listing draft copy and asset checklists are in [docs/STORE_LISTING.md](docs/STORE_LISTING.md).
 

@@ -236,11 +236,11 @@ fun GameplayScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
-                // Top-left: Score + Best + Coins + Distance + Speed pill
+                // Top-left: Stationary Score/Dist card + Coins + Speed pill (fixed icon containers & tabular numerals prevent shifting)
                 Row(
                     modifier = Modifier.align(Alignment.TopStart),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -248,34 +248,77 @@ fun GameplayScreen(
                         border = BorderStroke(1.dp, accent.copy(alpha = 0.40f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .padding(horizontal = 9.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .testTag("hud_score_icon_container"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.EmojiEvents,
+                                    contentDescription = "Score",
+                                    tint = accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.widthIn(min = 38.dp)
+                            ) {
                                 Text(
                                     text = "SCORE",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = accent.copy(alpha = 0.90f)
+                                    color = accent.copy(alpha = 0.90f),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Text(
                                     text = liveScore.toString(),
-                                    style = MaterialTheme.typography.headlineMedium,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     color = Color.White,
-                                    modifier = Modifier.testTag("hud_score")
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .widthIn(min = 38.dp)
+                                        .testTag("hud_score")
                                 )
                             }
-                            Column {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(24.dp)
+                                    .background(Color.White.copy(alpha = 0.16f))
+                            )
+                            Column(
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.widthIn(min = 42.dp)
+                            ) {
                                 Text(
                                     text = "DIST",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.68f)
+                                    color = Color.White.copy(alpha = 0.68f),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Text(
                                     text = "${liveDistanceMeters}m",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     color = Color.White,
-                                    modifier = Modifier.testTag("hud_distance")
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .widthIn(min = 42.dp)
+                                        .testTag("hud_distance")
                                 )
                             }
                         }
@@ -287,17 +330,30 @@ fun GameplayScreen(
                         border = BorderStroke(1.dp, coinGold.copy(alpha = 0.48f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            MetallicGoldCoinIcon(size = 18.dp)
-                            Spacer(Modifier.width(5.dp))
+                            Box(
+                                modifier = Modifier.size(18.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                MetallicGoldCoinIcon(size = 16.dp)
+                            }
+                            Spacer(Modifier.width(4.dp))
                             Text(
                                 text = liveCoins.toString(),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = coinGold,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.testTag("hud_coins")
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .widthIn(min = 20.dp)
+                                    .testTag("hud_coins")
                             )
                         }
                     }
@@ -308,21 +364,32 @@ fun GameplayScreen(
                         border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Filled.Speed,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
+                            Box(
+                                modifier = Modifier.size(16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.Speed,
+                                    contentDescription = "Speed",
+                                    tint = accent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(3.dp))
                             Text(
                                 text = currentStage.speedLabel.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = accent,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.testTag("hud_speed_badge")
                             )
                         }

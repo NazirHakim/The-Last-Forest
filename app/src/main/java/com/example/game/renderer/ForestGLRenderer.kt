@@ -152,6 +152,17 @@ class ForestGLRenderer(
     private var smoothCamY = 1.98f
     private var smoothDifficulty = 0f
 
+    // Fixed-size runner trail history (zero allocation per frame)
+    private val trailSampleCount = 10
+    private val trailHistX = FloatArray(trailSampleCount)
+    private val trailHistY = FloatArray(trailSampleCount)
+    private val trailHistZ = FloatArray(trailSampleCount)
+    private var trailSampleTimer = 0f
+    private var trailInitialized = false
+    private val trailStreakOffsets = floatArrayOf(-0.46f, 0.42f, -0.76f, 0.72f)
+    private val trailStreakSeeds = floatArrayOf(0.08f, 0.37f, 0.64f, 0.89f)
+    private val trailStreakLengths = floatArrayOf(1.9f, 1.55f, 2.35f, 1.75f)
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         isRendererReady = false
         diagnosticMessage = null
@@ -1020,13 +1031,11 @@ class ForestGLRenderer(
             GLES20.glUniform1i(shader.uMode, 4)
             val auraRgb = if (effect == RunnerEffect.NONE) hexToRgb(cosmetic.lanternHex) else hexToRgb(effect.primaryHex)
             GLES20.glUniform3fv(shader.uPrimaryColor, 1, auraRgb, 0)
-            GLES20.glUniform1f(shader.uAlpha, 0.34f + 0.10f * sin(animTime * 4f))
+            GLES20.glUniform1f(shader.uAlpha, 0.22f)
             Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, worldPlayerX, 0.04f, 0f)
-            Matrix.rotateM(modelMatrix, 0, 90f, 1f, 0f, 0f)
-            val pulse = 1.45f + 0.14f * sin(animTime * 3.5f)
-            Matrix.scaleM(modelMatrix, 0, pulse, pulse, 1f)
-            drawWithModel(verticalQuad)
+            Matrix.translateM(modelMatrix, 0, worldPlayerX, 0.036f, -0.10f)
+            Matrix.scaleM(modelMatrix, 0, 1.45f, 1f, 1.65f)
+            drawWithModel(unitQuad)
             GLES20.glUniform1i(shader.uMode, 3)
             GLES20.glUniform1f(shader.uAlpha, shadowAlpha)
         }
@@ -1556,40 +1565,158 @@ class ForestGLRenderer(
         cosmetic: CharacterCosmetic,
         effect: RunnerEffect
     ) {
-        if (snap.isDying) return
+        if (snap.isDying) {
+            trailInitialized = false
+            return
+        }
         val showEffect = effect != RunnerEffect.NONE || cosmetic.level >= 5
-        if (!showEffect) return
+        if (!showEffect) {
+            trailInitialized = false
+            return
+        }
+
+        val worldX = toWorldX(snap.x)
+        val anchorY = if (snap.isSliding) 0.20f else (snap.y + 0.34f)
+        val startZ = -0.24f
+        val moveSpeed = if (snap.isIdle) 4.2f else snap.forwardSpeed.coerceAtLeast(6.5f)
+        val dt = lastFrameDt.coerceIn(0f, 0.05f)
+
+        // Reset history on first activation or sudden teleport/restart so no streak snaps across lanes
+        if (!trailInitialized || abs(worldX - trailHistX[0]) > 2.4f) {
+            for (i in 0 until trailSampleCount) {
+                trailHistX[i] = worldX
+                trailHistY[i] = anchorY
+                trailHistZ[i] = startZ - i * 0.32f
+            }
+            trailSampleTimer = 0f
+            trailInitialized = true
+        } else {
+            val dz = moveSpeed * dt
+            for (i in 1 until trailSampleCount) {
+                trailHistZ[i] -= dz
+            }
+            trailHistX[0] = worldX
+            trailHistY[0] = anchorY
+            trailHistZ[0] = startZ
+
+            trailSampleTimer += dt
+            if (trailSampleTimer >= 0.028f) {
+                trailSampleTimer = 0f
+                for (i in trailSampleCount - 1 downTo 1) {
+                    trailHistX[i] = trailHistX[i - 1]
+                    trailHistY[i] = trailHistY[i - 1]
+                    trailHistZ[i] = trailHistZ[i - 1]
+                }
+            }
+        }
 
         val primaryRgb = if (effect != RunnerEffect.NONE) hexToRgb(effect.primaryHex) else hexToRgb(cosmetic.lanternHex)
         val secondaryRgb = if (effect != RunnerEffect.NONE) hexToRgb(effect.secondaryHex) else hexToRgb(cosmetic.scarfHex)
-        val worldX = toWorldX(snap.x)
+        val ribbonWidth = when (effect) {
+            RunnerEffect.SHADOW_TRAIL -> 0.62f
+            RunnerEffect.CYBER_SPARKS -> 0.34f
+            RunnerEffect.GUARDIAN_AURA -> 0.56f
+            RunnerEffect.EMERALD_FIREFLIES -> 0.44f
+            RunnerEffect.NONE -> 0.38f
+        }
+        val baseAlpha = when (effect) {
+            RunnerEffect.SHADOW_TRAIL -> 0.28f
+            RunnerEffect.CYBER_SPARKS -> 0.36f
+            RunnerEffect.GUARDIAN_AURA -> 0.34f
+            RunnerEffect.EMERALD_FIREFLIES -> 0.30f
+            RunnerEffect.NONE -> 0.24f
+        }
 
+        // Additive blend gives a smooth luminous glow without harsh overlapping seams
+        GLES20.glBlendFuncSeparate(
+            GLES20.GL_SRC_ALPHA,
+            GLES20.GL_ONE,
+            GLES20.GL_ONE,
+            GLES20.GL_ONE_MINUS_SRC_ALPHA
+        )
         GLES20.glUniform1i(shader.uMode, 4)
-        val moteCount = when (effect) {
-            RunnerEffect.NONE -> 4
-            RunnerEffect.EMERALD_FIREFLIES -> 6
-            RunnerEffect.SHADOW_TRAIL -> 7
-            RunnerEffect.CYBER_SPARKS -> 8
-            RunnerEffect.GUARDIAN_AURA -> 9
-        }
-        for (i in 0 until moteCount) {
-            val phase = animTime * 5.2f + i * 0.9f
-            val trailZ = -0.35f - (i * 0.34f)
-            val trailX = worldX + sin(phase) * (0.24f + 0.05f * i) - (snap.lateralVelocity * 0.02f * i)
-            val trailY = when (effect) {
-                RunnerEffect.SHADOW_TRAIL -> 0.14f + abs(sin(phase * 1.4f)) * 0.22f
-                RunnerEffect.CYBER_SPARKS -> 0.20f + ((i % 3) * 0.20f) + sin(phase * 2f) * 0.10f
-                else -> 0.30f + (i % 4) * 0.22f + cos(phase) * 0.16f
-            }
-            val rgb = if (i % 2 == 0) primaryRgb else secondaryRgb
-            GLES20.glUniform3fv(shader.uPrimaryColor, 1, rgb, 0)
-            GLES20.glUniform1f(shader.uAlpha, (0.70f - i * 0.06f).coerceAtLeast(0.14f))
+
+        // 1. Subtle tapered glowing ribbon trailing behind the runner (follows jumps, slides & lane shifts)
+        for (i in 1 until trailSampleCount) {
+            val t = i.toFloat() / (trailSampleCount - 1).toFloat()
+            val fade = (1f - t) * (1f - t)
+            if (fade <= 0.02f) continue
+
+            val x0 = trailHistX[i - 1]
+            val y0 = trailHistY[i - 1]
+            val z0 = trailHistZ[i - 1]
+            val x1 = trailHistX[i]
+            val y1 = trailHistY[i]
+            val z1 = trailHistZ[i]
+
+            val midX = (x0 + x1) * 0.5f
+            val midY = (y0 + y1) * 0.5f
+            val midZ = (z0 + z1) * 0.5f
+            val dx = x0 - x1
+            val dz = z0 - z1
+            val segLen = kotlin.math.sqrt(dx * dx + dz * dz).coerceIn(0.32f, 1.35f) * 1.48f
+            val yawDeg = Math.toDegrees(kotlin.math.atan2(dx.toDouble(), dz.toDouble())).toFloat()
+            val taper = 1f - t * 0.62f
+
+            // Outer soft glow ribbon in secondary color
+            GLES20.glUniform3fv(shader.uPrimaryColor, 1, secondaryRgb, 0)
+            GLES20.glUniform1f(shader.uAlpha, baseAlpha * 0.52f * fade)
             Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, trailX, trailY, trailZ)
-            val sz = (0.30f - i * 0.022f).coerceAtLeast(0.10f)
-            Matrix.scaleM(modelMatrix, 0, sz, sz, 1f)
-            drawWithModel(verticalQuad)
+            Matrix.translateM(modelMatrix, 0, midX, midY, midZ)
+            Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+            Matrix.scaleM(modelMatrix, 0, ribbonWidth * taper * 1.45f, 1f, segLen)
+            drawWithModel(unitQuad)
+
+            // Slim core ribbon in primary color
+            GLES20.glUniform3fv(shader.uPrimaryColor, 1, primaryRgb, 0)
+            GLES20.glUniform1f(shader.uAlpha, baseAlpha * fade)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, midX, midY + 0.01f, midZ)
+            Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+            Matrix.scaleM(modelMatrix, 0, ribbonWidth * taper * 0.72f, 1f, segLen)
+            drawWithModel(unitQuad)
+
+            // Gentle ground-level glow wash beneath the trail so it grounds naturally on the road
+            if (i <= 6) {
+                GLES20.glUniform1f(shader.uAlpha, baseAlpha * 0.36f * fade)
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, midX, 0.036f, midZ)
+                Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+                Matrix.scaleM(modelMatrix, 0, ribbonWidth * taper * 1.15f, 1f, segLen * 1.05f)
+                drawWithModel(unitQuad)
+            }
         }
+
+        // 2. Occasional sleek ground-level speed streaks (active only during running/moving)
+        if (!snap.isIdle) {
+            val streakRate = (0.48f + (moveSpeed / 36f)).coerceIn(0.60f, 1.25f)
+            val streakCount = if (effect == RunnerEffect.CYBER_SPARKS) 4 else 3
+            for (s in 0 until streakCount) {
+                val cycle = (animTime * streakRate + trailStreakSeeds[s]) % 1f
+                if (cycle > 0.44f) continue
+                val u = cycle / 0.44f
+                val smoothAlpha = sin(u * Math.PI.toFloat())
+                val streakX = worldX + trailStreakOffsets[s] - snap.lateralVelocity * 0.018f
+                val streakZ = -0.55f - u * 4.8f
+                val streakLen = trailStreakLengths[s] * (0.85f + 0.25f * smoothAlpha)
+                val rgb = if (s % 2 == 0) primaryRgb else secondaryRgb
+
+                GLES20.glUniform3fv(shader.uPrimaryColor, 1, rgb, 0)
+                GLES20.glUniform1f(shader.uAlpha, 0.26f * smoothAlpha)
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, streakX, 0.044f, streakZ)
+                Matrix.scaleM(modelMatrix, 0, 0.075f, 1f, streakLen)
+                drawWithModel(unitQuad)
+            }
+        }
+
+        // Restore standard alpha blending for coin bursts and weather particles
+        GLES20.glBlendFuncSeparate(
+            GLES20.GL_SRC_ALPHA,
+            GLES20.GL_ONE_MINUS_SRC_ALPHA,
+            GLES20.GL_ONE,
+            GLES20.GL_ONE_MINUS_SRC_ALPHA
+        )
     }
 
     private fun renderCoinBursts() {

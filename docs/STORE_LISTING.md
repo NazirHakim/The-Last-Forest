@@ -1,6 +1,6 @@
 # Store Listing Metadata — The Last Forest
 
-Draft copy for Google Play and Apple App Store submissions. Every claim reflects features currently implemented in the Android codebase (no multiplayer, cloud sync, or unimplemented features).
+Draft copy for Google Play submission. Every claim reflects features currently implemented in the Android codebase (no multiplayer, cloud sync, or unimplemented features).
 
 ## Core Metadata
 
@@ -9,7 +9,7 @@ Draft copy for Google Play and Apple App Store submissions. Every claim reflects
 - **Price / Monetization:** Free (no ads or in-app purchases in current build)
 - **Offline Support:** Yes — 100% offline local gameplay and saved progress
 - **Minimum OS (Android):** Android 7.0 (API 24)
-- **Version:** `11.0` (`versionCode 11`)
+- **Version:** `13.0` (`versionCode 13`)
 
 ## Short Description (<= 80 chars)
 
@@ -52,7 +52,5 @@ This app is currently in active testing/beta. Progress is stored locally on the 
 - [ ] **Google Play App Icon:** `512 × 512` PNG (32-bit, no alpha)
 - [ ] **Google Play Feature Graphic:** `1024 × 500` PNG/JPEG
 - [ ] **Phone Screenshots (Landscape):** 2–8 real gameplay captures (`1920 × 1080` or `1280 × 720`, see `docs/screenshots/README.md`)
-- [ ] **Apple App Store Icon (future iOS):** `1024 × 1024` PNG (no transparency)
-- [ ] **Apple App Store Screenshots (future iOS):** Real iPhone & iPad captures taken from Simulator/device
 - [ ] **Content Rating Questionnaire:** Complete IARC rating in Play Console (no user chat, no gambling, mild cartoon/arcade collision)
-- [ ] **Data Safety / App Privacy Label:** Confirm offline-only local storage with no third-party data collection
+- [ ] **Data Safety Label:** Confirm offline-only local storage with no third-party data collection

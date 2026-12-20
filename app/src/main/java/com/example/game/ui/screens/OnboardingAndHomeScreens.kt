@@ -1,14 +1,6 @@
 package com.example.game.ui.screens
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,6 +50,7 @@ import androidx.compose.material.icons.outlined.Park
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,10 +68,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -120,114 +110,38 @@ internal fun timeOfDayIcon(mode: TimeOfDayMode): ImageVector = when (mode) {
 
 @Composable
 fun LoadingScreen(
-    progress: Float,
+    isLoading: Boolean = true,
     theme: GameTheme
 ) {
     val accent = theme.composeAccent()
-    val clamped = progress.coerceIn(0f, 1f)
-    val inf = rememberInfiniteTransition(label = "loading_pulse")
-    val pulse by inf.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "emblem_scale"
-    )
-    val mistAlpha by inf.animateFloat(
-        initialValue = 0.16f,
-        targetValue = 0.34f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "mist_alpha"
-    )
-    val kenBurnsScale by inf.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(7000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "hero_ken_burns"
-    )
-    val motePhase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(9000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "mote_phase"
-    )
-    val motes = remember {
-        listOf(
-            floatArrayOf(0.14f, 0.25f, 3.2f, 0.22f),
-            floatArrayOf(0.28f, 0.72f, 2.4f, 0.16f),
-            floatArrayOf(0.41f, 0.18f, 2.8f, 0.20f),
-            floatArrayOf(0.57f, 0.65f, 3.5f, 0.18f),
-            floatArrayOf(0.71f, 0.30f, 2.2f, 0.25f),
-            floatArrayOf(0.84f, 0.58f, 3.0f, 0.21f),
-            floatArrayOf(0.91f, 0.22f, 2.0f, 0.19f),
-            floatArrayOf(0.22f, 0.48f, 2.6f, 0.17f),
-            floatArrayOf(0.65f, 0.80f, 2.3f, 0.20f),
-            floatArrayOf(0.78f, 0.42f, 2.9f, 0.15f)
-        )
-    }
-    val tip = remember(clamped >= 0.5f) {
-        if (clamped < 0.5f) "Swipe Left/Right to weave lanes • Swipe Up to jump low logs"
-        else "Swipe Down to slide under hanging branches • Collect golden coins"
-    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Photorealistic forest hero artwork with subtle Ken Burns motion
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("startup_loading_screen")
+    ) {
+        // Static high-quality forest background artwork
         Image(
             painter = painterResource(R.drawable.img_realistic_forest_hero_1797607963186),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .scale(kenBurnsScale)
+            modifier = Modifier.fillMaxSize()
         )
 
-        // Cinematic dark-emerald atmospheric gradient scrim for crisp typography
+        // Subtle dark-emerald scrim for clean title legibility
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            ForestVoid.copy(alpha = 0.64f),
-                            Color(0xFF0A1E15).copy(alpha = 0.48f),
-                            ForestVoid.copy(alpha = 0.84f)
+                            ForestVoid.copy(alpha = 0.62f),
+                            Color(0xFF0A1E15).copy(alpha = 0.50f),
+                            ForestVoid.copy(alpha = 0.82f)
                         )
                     )
                 )
         )
-
-        // Subtle drifting forest light motes
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            for (i in motes.indices) {
-                val m = motes[i]
-                val driftY = (m[1] - motePhase * (0.28f + (i % 3) * 0.08f) + 1f) % 1f
-                val driftX = m[0] + kotlin.math.sin((motePhase * 6.283f + i * 1.1f).toDouble()).toFloat() * 0.018f
-                val pulseA = (0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin((motePhase * 6.283f + i * 0.9f).toDouble()).toFloat()))
-                val cx = driftX * size.width
-                val cy = driftY * size.height
-                drawCircle(
-                    color = accent.copy(alpha = m[3] * pulseA),
-                    radius = m[2] * 3.2f,
-                    center = Offset(cx, cy)
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.55f * m[3] * pulseA),
-                    radius = m[2],
-                    center = Offset(cx, cy)
-                )
-            }
-        }
 
         Box(
             modifier = Modifier
@@ -236,99 +150,43 @@ fun LoadingScreen(
                 .padding(horizontal = 32.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(300.dp)
-                    .alpha(mistAlpha)
-                    .background(
-                        Brush.radialGradient(listOf(accent.copy(alpha = 0.52f), Color.Transparent)),
-                        CircleShape
-                    )
-            )
-
-        Column(
-            modifier = Modifier.widthIn(max = 460.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .scale(pulse)
-                    .background(ForestNight.copy(alpha = 0.78f), CircleShape)
-                    .border(1.5.dp, accent.copy(alpha = 0.65f), CircleShape)
-                    .padding(18.dp)
-            ) {
-                LastForestEmblem(size = 56.dp, accentColor = accent)
-            }
-
-            Text(
-                text = stringResource(R.string.game_title_upper),
-                style = MaterialTheme.typography.displayMedium,
-                color = Color.White
-            )
-            Text(
-                text = stringResource(R.string.game_subtitle),
-                style = MaterialTheme.typography.labelLarge,
-                color = accent
-            )
-
-            Spacer(Modifier.height(4.dp))
-
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.widthIn(max = 460.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(ForestNight.copy(alpha = 0.85f))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                        .background(ForestNight.copy(alpha = 0.80f), CircleShape)
+                        .border(1.5.dp, accent.copy(alpha = 0.60f), CircleShape)
+                        .padding(18.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(clamped.coerceAtLeast(0.06f))
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(accent.copy(alpha = 0.78f), accent, Color(0xFFA7F3D0))
-                                )
-                            )
-                    )
+                    LastForestEmblem(size = 56.dp, accentColor = accent)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (clamped < 0.98f) "Preparing jungle trail..." else "Ready",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.80f)
-                    )
-                    Text(
-                        text = "${(clamped * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
 
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = ForestNight.copy(alpha = 0.76f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
-            ) {
                 Text(
-                    text = tip,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.90f),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    text = stringResource(R.string.game_title_upper),
+                    style = MaterialTheme.typography.displayMedium,
+                    color = Color.White
                 )
+                Text(
+                    text = stringResource(R.string.game_subtitle),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = accent
+                )
+
+                if (isLoading) {
+                    Spacer(Modifier.height(6.dp))
+                    CircularProgressIndicator(
+                        color = accent,
+                        trackColor = Color.White.copy(alpha = 0.16f),
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .testTag("startup_loading_indicator")
+                    )
+                }
             }
-        }
         }
     }
 }

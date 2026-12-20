@@ -1,6 +1,10 @@
 package com.example.game.ui
 
 import android.app.Activity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,12 +98,7 @@ fun LastForestApp(
         }
 
         when (uiState.phase) {
-            GamePhase.LOADING -> {
-                LoadingScreen(
-                    progress = uiState.loadingProgress,
-                    theme = activeTheme
-                )
-            }
+            GamePhase.LOADING -> Unit
 
             GamePhase.ONBOARDING -> {
                 OnboardingScreen(
@@ -168,6 +167,17 @@ fun LastForestApp(
                     onCycleWeather = { viewModel.cycleWeatherMode() }
                 )
             }
+        }
+
+        AnimatedVisibility(
+            visible = uiState.phase == GamePhase.LOADING,
+            enter = EnterTransition.None,
+            exit = fadeOut(animationSpec = tween(durationMillis = 260))
+        ) {
+            LoadingScreen(
+                isLoading = !uiState.isProfileLoaded,
+                theme = activeTheme
+            )
         }
 
         when (uiState.activeOverlay) {
