@@ -40,7 +40,7 @@ jobs:
       - name: Install Android SDK packages
         run: |
           yes | sdkmanager --licenses
-          sdkmanager --install "platforms;android-37"
+          sdkmanager --install "platforms;android-36"
 
       # The Android project expects a root-level debug.keystore.
       # Create an ephemeral CI key rather than committing signing material.
