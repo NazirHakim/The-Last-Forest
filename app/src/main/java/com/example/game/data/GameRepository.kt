@@ -294,7 +294,7 @@ class GameRepository(private val dao: LastForestDao) {
             isNewRecord = isNewRecord,
             survivalMs = survivalDurationMs,
             themeUsed = themeUsed,
-            forestPointsEarned = cleanScore + cleanCoins,
+            forestPointsEarned = 0,
             totalForestPoints = current.forestPoints,
             coinsEarned = cleanCoins,
             totalCoins = newTotalCoins,
