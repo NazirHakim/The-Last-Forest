@@ -461,10 +461,11 @@ fun SettingsScreen(
 
                 // Worlds / Theme
                 UnifiedSettingBlock(label = stringResource(R.string.settings_section_themes)) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
@@ -493,7 +494,7 @@ fun SettingsScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text(text = "Choose World", softWrap = true)
+                            Text(text = "Choose World", softWrap = true, maxLines = 2)
                         }
                     }
                 }
@@ -502,10 +503,11 @@ fun SettingsScreen(
 
                 // Player Profile & Stats
                 UnifiedSettingBlock(label = stringResource(R.string.settings_section_player)) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedTextField(
                             value = editableName,
@@ -514,6 +516,7 @@ fun SettingsScreen(
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
+                                .widthIn(min = 180.dp)
                                 .testTag("settings_player_name_input")
                         )
                         Button(
@@ -525,10 +528,11 @@ fun SettingsScreen(
                             Text(text = "Save", softWrap = false)
                         }
                     }
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "Personal Best: ${profile.personalBest}  •  Runs: ${profile.totalGamesPlayed}",
@@ -548,7 +552,7 @@ fun SettingsScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text(text = "Stats & History", softWrap = true)
+                            Text(text = "Stats & History", softWrap = true, maxLines = 2)
                         }
                     }
                 }
