@@ -634,7 +634,7 @@ fun GameplayScreen(
                             ) {
                                 Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.action_settings))
+                                Text(stringResource(R.string.action_settings), softWrap = false, maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = onHomeClick,
@@ -885,13 +885,14 @@ fun GameOverOverlay(
                         onClick = onClose,
                         modifier = Modifier
                             .height(48.dp)
+                            .widthIn(min = 92.dp)
                             .testTag("gameover_close_button"),
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Icon(Icons.Filled.Close, contentDescription = "Close", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Close")
+                        Text("Close", softWrap = false, maxLines = 1)
                     }
                 }
 
@@ -939,7 +940,7 @@ fun GameOverOverlay(
                         )
                     }
 
-                    // Forest Points, Coins & Speed summary strip
+                    // Coins & Speed summary strip
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -952,7 +953,7 @@ fun GameOverOverlay(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "+${summary.forestPointsEarned} Forest Points  •  Total Coins: ${summary.totalCoins}",
+                                text = "Total Coins: ${summary.totalCoins}  •  +${summary.coinsEarned} this run",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = accent,
                                 fontWeight = FontWeight.SemiBold,
