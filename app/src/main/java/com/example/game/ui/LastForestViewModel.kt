@@ -206,14 +206,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
                 loadingProgress = 0.25f
             )
 
-            val steps = 12
-            for (i in 1..steps) {
-                delay(105L)
-                _uiState.value = _uiState.value.copy(
-                    loadingProgress = 0.25f + (i.toFloat() / steps) * 0.75f
-                )
-            }
-
+            // Database/profile loading is complete; do not simulate a second loading delay.
             val startPhase = if (initial.hasCompletedOnboarding) GamePhase.HOME else GamePhase.ONBOARDING
             if (startPhase == GamePhase.ONBOARDING &&
                 ControlMode.fromId(initial.controlModeId) == ControlMode.GYROSCOPE &&
