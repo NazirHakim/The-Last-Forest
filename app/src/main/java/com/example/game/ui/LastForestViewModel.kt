@@ -559,13 +559,13 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
             is ShopPurchaseResult.PurchasedAndEquipped -> {
                 audioEngine.playAchievement()
                 _uiState.value = _uiState.value.copy(
-                    shopMessage = "Unlocked & equipped $itemName for ${result.cost} Forest Points!"
+                    shopMessage = "Unlocked & equipped $itemName for ${result.cost} coins!"
                 )
             }
             is ShopPurchaseResult.InsufficientPoints -> {
                 audioEngine.playUiClick()
                 _uiState.value = _uiState.value.copy(
-                    shopMessage = "Need ${result.neededMore} more Forest Points to unlock $itemName."
+                    shopMessage = "Need ${result.neededMore} more coins to unlock $itemName."
                 )
             }
         }
