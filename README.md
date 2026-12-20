@@ -83,6 +83,8 @@ Store listing draft copy and asset checklists are in [docs/STORE_LISTING.md](doc
 
 ## Asset Credits
 
+See [Resource Pack Audit](docs/RESOURCE_PACK_AUDIT.md) for the exact bundled asset coverage and the remaining world-pack gaps.
+
 - **3D Character Model:** Quaternius — Universal Base Characters (CC0 1.0 Public Domain)
 - **Environment PBR Textures:** Poly Haven (CC0 1.0 Public Domain)
 
