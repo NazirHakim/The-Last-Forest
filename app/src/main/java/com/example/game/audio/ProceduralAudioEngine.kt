@@ -364,11 +364,18 @@ class ProceduralAudioEngine {
             doubleArrayOf(110.00, 82.41, 98.00, 73.42), // A major
             doubleArrayOf(87.31, 65.41, 73.42, 58.27)  // F major
         )
-        val idx = (theme.worldNumber - 1).coerceAtLeast(0)
-        val roots = if (theme.musicMinor) {
-            minorRoots[idx % minorRoots.size]
+        val worldIndex = (theme.worldNumber - 1).coerceAtLeast(0)
+        val baseRoots = if (theme.musicMinor) {
+            minorRoots[worldIndex % minorRoots.size]
         } else {
-            majorRoots[idx % majorRoots.size]
+            majorRoots[worldIndex % majorRoots.size]
+        }
+        // Give every world its own key centre and progression rotation instead of reusing
+        // the same four root patterns unchanged across all 24 environments.
+        val semitoneShift = ((worldIndex * 5) % 13) - 6
+        val transposeRatio = exp(kotlin.math.ln(2.0) * semitoneShift / 12.0)
+        val roots = DoubleArray(baseRoots.size) { i ->
+            baseRoots[(i + worldIndex % baseRoots.size) % baseRoots.size] * transposeRatio
         }
         val thirdRatio = if (theme.musicMinor) 1.1892 else 1.2599
         val base = roots[0] * 4.0
@@ -377,7 +384,7 @@ class ProceduralAudioEngine {
         val seventh = base * if (theme.musicMinor) 1.7818 else 1.8877
         val octave = base * 2.0
         val ninth = base * 2.2449
-        val arpNotes = when (theme.sceneryKit) {
+        val baseArpNotes = when (theme.sceneryKit) {
             SceneryKit.NEON_CITY, SceneryKit.UNDERGROUND_TUNNEL ->
                 doubleArrayOf(base, fifth, octave, seventh, fifth, third, base, ninth * 0.5)
             SceneryKit.VILLAGE_LIFE, SceneryKit.COASTAL_BEACH ->
@@ -385,8 +392,12 @@ class ProceduralAudioEngine {
             else ->
                 doubleArrayOf(base, third, fifth, seventh, fifth, third, base * 1.1225, fifth)
         }
+        val patternRotation = (worldIndex * 3) % baseArpNotes.size
+        val arpNotes = DoubleArray(baseArpNotes.size) { i ->
+            baseArpNotes[(i + patternRotation) % baseArpNotes.size]
+        }
         return ThemeSynthSpec(
-            bpm = theme.musicBpm,
+            bpm = theme.musicBpm + (worldIndex % 5) * 1.25,
             bassRoots = roots,
             thirdRatio = thirdRatio,
             arpNotes = arpNotes
