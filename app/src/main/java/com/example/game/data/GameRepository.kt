@@ -236,7 +236,7 @@ class GameRepository(private val dao: LastForestDao) {
         val isNewRecord = cleanScore > previousBest
         val newPersonalBest = maxOf(previousBest, cleanScore)
         val newTotalTrees = current.totalTreesPassed + cleanScore
-        val newTotalCoins = current.totalCoins + cleanCoins
+        val newTotalCoins = current.totalCoins + current.forestPoints + cleanCoins
         val newTotalGames = current.totalGamesPlayed + 1
         val newLongestSurvival = maxOf(current.longestSurvivalMs, survivalDurationMs)
         val newTotalTime = current.totalTimePlayedMs + survivalDurationMs
@@ -265,7 +265,7 @@ class GameRepository(private val dao: LastForestDao) {
             personalBest = newPersonalBest,
             totalGamesPlayed = newTotalGames,
             totalTreesPassed = newTotalTrees,
-            forestPoints = current.forestPoints,
+            forestPoints = 0,
             totalCoins = newTotalCoins,
             longestSurvivalMs = newLongestSurvival,
             totalTimePlayedMs = newTotalTime,
@@ -295,7 +295,7 @@ class GameRepository(private val dao: LastForestDao) {
             survivalMs = survivalDurationMs,
             themeUsed = themeUsed,
             forestPointsEarned = 0,
-            totalForestPoints = current.forestPoints,
+            totalForestPoints = 0,
             coinsEarned = cleanCoins,
             totalCoins = newTotalCoins,
             distanceMeters = distanceMeters.coerceAtLeast(0),
