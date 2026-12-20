@@ -465,7 +465,7 @@ fun HomeScreen(
                                 MetallicGoldCoinIcon(size = 18.dp)
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = profile.totalCoins.toString(),
+                                    text = (profile.totalCoins + profile.forestPoints).toString(),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = coinGold,
                                     fontWeight = FontWeight.SemiBold,
