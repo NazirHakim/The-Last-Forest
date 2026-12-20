@@ -117,9 +117,9 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Clean up temporary keystore
+      - name: Clean up temporary keystores
         if: always()
-        run: rm -f "$RUNNER_TEMP/upload-key.jks"
+        run: rm -f "$RUNNER_TEMP/upload-key.jks" debug.keystore
 
       - name: Publish GitHub Release (Signed Release APK)
         if: startsWith(github.ref, 'refs/tags/v') && steps.signing_check.outputs.configured == 'true'
