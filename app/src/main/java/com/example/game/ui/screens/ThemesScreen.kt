@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.outlined.Park
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -134,7 +133,7 @@ fun ThemesScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 20.dp, vertical = 8.dp)
     ) {
-        // Header bar with Forest Points balance
+        // Header bar with coin balance
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -380,7 +379,7 @@ fun ThemesScreen(
                                                 Icon(
                                                     imageVector = when {
                                                         isSelected -> Icons.Filled.CheckCircle
-                                                        unlocked -> Icons.Outlined.Park
+                                                        unlocked -> Icons.Filled.CheckCircle
                                                         else -> Icons.Filled.Lock
                                                     },
                                                     contentDescription = null,
@@ -736,7 +735,7 @@ private fun StatusBadge(
             Icon(
                 imageVector = when {
                     isSelected -> Icons.Filled.CheckCircle
-                    unlocked -> Icons.Outlined.Park
+                    unlocked -> Icons.Filled.CheckCircle
                     else -> Icons.Filled.Lock
                 },
                 contentDescription = null,
