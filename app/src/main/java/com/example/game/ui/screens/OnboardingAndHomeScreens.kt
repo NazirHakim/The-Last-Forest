@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -531,6 +533,7 @@ fun OnboardingScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     profile: PlayerProfileEntity,
@@ -590,7 +593,7 @@ fun HomeScreen(
         ) {
             // Top bar: Runner badge, Coins, Forest Points, Weather, Lighting, Audio mode, Settings
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val showChipLabels = maxWidth >= 680.dp
+                val showChipLabels = maxWidth >= 900.dp
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -967,63 +970,65 @@ fun HomeScreen(
                             )
                         }
 
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = onCharactersClick,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("characters_button"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Filled.DirectionsRun, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Characters", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Characters", softWrap = true, maxLines = 2)
                             }
                             OutlinedButton(
                                 onClick = onThemesClick,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("themes_button"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Worlds", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Worlds", softWrap = true, maxLines = 2)
                             }
                         }
 
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = onHistoryClick,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("history_button"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Filled.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Records", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Records", softWrap = true, maxLines = 2)
                             }
                             OutlinedButton(
                                 onClick = onSettingsClick,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("home_settings_panel_button"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Settings", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Settings", softWrap = true, maxLines = 2)
                             }
                         }
                     }
