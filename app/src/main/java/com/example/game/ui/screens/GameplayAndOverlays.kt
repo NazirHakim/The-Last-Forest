@@ -456,19 +456,34 @@ fun GameplayScreen(
                         }
                     }
 
-                    IconButton(
-                        onClick = onToggleAudioMode,
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = ForestVoid.copy(alpha = 0.62f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
                         modifier = Modifier
-                            .background(ForestVoid.copy(alpha = 0.62f), CircleShape)
-                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                            .clip(CircleShape)
+                            .clickable(onClick = onToggleAudioMode)
                             .testTag("hud_audio_mode_toggle")
                     ) {
-                        Icon(
-                            imageVector = if (activeAudioMode == AudioMode.RELAX) Icons.Filled.Spa else Icons.Filled.MusicNote,
-                            contentDescription = "Audio mode ${activeAudioMode.displayName}",
-                            tint = if (activeAudioMode == AudioMode.RELAX) Color(0xFF9EEAF9) else Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Row(
+                            modifier = Modifier.height(48.dp).padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (activeAudioMode == AudioMode.RELAX) Icons.Filled.Spa else Icons.Filled.MusicNote,
+                                contentDescription = null,
+                                tint = if (activeAudioMode == AudioMode.RELAX) Color(0xFF9EEAF9) else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = activeAudioMode.displayName.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (activeAudioMode == AudioMode.RELAX) Color(0xFF9EEAF9) else Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
 
                     IconButton(
