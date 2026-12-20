@@ -33,11 +33,14 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The action defaults to the obsolete "tools" package, which no longer exists.
+          packages: platform-tools
 
       - name: Install Android SDK packages
         run: |
           yes | sdkmanager --licenses
-          sdkmanager --install "platform-tools" "platforms;android-37"
+          sdkmanager --install "platforms;android-37"
 
       # The Android project uses a custom root-level debug.keystore path.
       # Generate an ephemeral standard debug key for CI; never commit it.
@@ -95,20 +98,22 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload-key.jks"
 
-      - name: Build signed release APK
+      - name: Build signed release APK and Play Store AAB
         if: startsWith(github.ref, 'refs/tags/v') && steps.signing_check.outputs.configured == 'true'
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --stacktrace
+        run: ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
 
-      - name: Upload signed release APK artifact
+      - name: Upload signed release APK and Play Store AAB artifacts
         if: startsWith(github.ref, 'refs/tags/v') && steps.signing_check.outputs.configured == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: the-last-forest-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          name: the-last-forest-release-apk-and-aab
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 90
 
@@ -121,7 +126,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: app/build/outputs/apk/release/app-release.apk
+          files: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
           body: |
             ## The Last Forest — ${{ github.ref_name }}
 
@@ -130,7 +137,7 @@ jobs:
             2. On your Android device (Android 7.0 / API 24 or newer), open the downloaded APK.
             3. Allow installation from your browser or file manager if prompted, then tap **Install**.
 
-            Signed release build compiled via GitHub Actions.
+            Signed release APK and Android App Bundle (AAB) compiled via GitHub Actions. The AAB is intended for Google Play Console upload.
 
       - name: Publish GitHub Prerelease (Debug-Signed Testing APK)
         if: startsWith(github.ref, 'refs/tags/v') && steps.signing_check.outputs.configured == 'false'
