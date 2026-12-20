@@ -84,11 +84,11 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `home screen displays HOW WOULD YOU LIKE TO PLAY and Forest Points`() {
+    fun `home screen displays controls and coin balance without Forest Points`() {
         composeTestRule.setContent {
             LastForestTheme {
                 HomeScreen(
-                    profile = PlayerProfileEntity(playerName = "Scout", forestPoints = 1450),
+                    profile = PlayerProfileEntity(playerName = "Scout", totalCoins = 1450),
                     isGyroAvailable = true,
                     onPlayClick = {},
                     onThemesClick = {},
@@ -100,12 +100,11 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_control_buttons").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_control_gyroscope").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("home_points_pill").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_coins_pill").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_weather_chip").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_lighting_chip").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_audio_mode_chip").assertIsDisplayed()
-        composeTestRule.onNodeWithText("1450 pts").assertIsDisplayed()
+        composeTestRule.onNodeWithText("1450").assertIsDisplayed()
     }
 
     @Test
@@ -309,12 +308,12 @@ class ExampleRobolectricTest {
 
     @Test
     @Config(qualifiers = "w840dp-h412dp-land")
-    fun `forest shop displays worlds, character levels 1-5, visual effects, and confirms purchases`() {
+    fun `forest shop displays worlds and character choices with coin purchases`() {
         var boughtTheme: GameTheme? = null
         composeTestRule.setContent {
             LastForestTheme {
                 com.example.game.ui.screens.ThemesScreen(
-                    profile = PlayerProfileEntity(forestPoints = 5000),
+                    profile = PlayerProfileEntity(totalCoins = 5000),
                     onSelectOrBuyTheme = { boughtTheme = it },
                     onSelectOrBuyCosmetic = {},
                     onSelectOrBuyEffect = {},
@@ -323,7 +322,7 @@ class ExampleRobolectricTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("shop_points_balance").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shop_coins_balance").assertIsDisplayed()
         composeTestRule.onNodeWithTag("world_selector_pager").assertIsDisplayed()
         // Advance from World 1 (Dark Highway) -> World 2 (Neon City) -> World 3 (Village Life)
         composeTestRule.onNodeWithTag("world_next_button").performClick()
@@ -343,9 +342,6 @@ class ExampleRobolectricTest {
             .performScrollToNode(androidx.compose.ui.test.hasTestTag("cosmetic_guardian_forest"))
         composeTestRule.onNodeWithTag("cosmetic_guardian_forest").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("shop_tab_effects").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("effect_card_effect_fireflies").assertIsDisplayed()
     }
 
     @Test
@@ -427,7 +423,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `repository earns Forest Points 1-to-1, unlocks shop items persistently, and resets cleanly`() = runTest {
+    fun `repository awards coins and spends them on worlds and characters`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, LastForestDatabase::class.java)
             .allowMainThreadQueries()
@@ -436,7 +432,7 @@ class ExampleRobolectricTest {
             val repo = GameRepository(db.lastForestDao())
             repo.completeOnboarding("Ranger", ControlMode.BUTTONS)
 
-            // Cannot purchase before earning points
+            // Cannot purchase before collecting coins
             val denied = repo.purchaseOrSelectTheme(GameTheme.GREEN_DAYLIGHT)
             assertTrue(denied is ShopPurchaseResult.InsufficientPoints)
 
@@ -445,43 +441,42 @@ class ExampleRobolectricTest {
                 score = 3800,
                 survivalDurationMs = 250_000L,
                 themeUsed = GameTheme.DARK_SPOOKY,
-                controlModeUsed = ControlMode.BUTTONS
+                controlModeUsed = ControlMode.BUTTONS,
+                coinsEarned = 3800
             )
             assertTrue(summary.isNewRecord)
-            assertEquals(3800, summary.forestPointsEarned)
-            assertEquals(3800, summary.totalForestPoints)
+            assertEquals(0, summary.forestPointsEarned)
+            assertEquals(0, summary.totalForestPoints)
+            assertEquals(3800, summary.coinsEarned)
+            assertEquals(3800, summary.totalCoins)
             assertTrue(summary.newlyUnlockedAchievements.contains(Achievement.FIRST_100_TREES))
 
-            // Purchase Village Life theme (800 pts) -> 3,000 left
+            // Purchase Village Life theme (800 coins) -> 3,000 left
             val buyTheme = repo.purchaseOrSelectTheme(GameTheme.GREEN_DAYLIGHT)
             assertTrue(buyTheme is ShopPurchaseResult.PurchasedAndEquipped)
 
-            // Purchase Level 2 Night Runner (1,500 pts) -> 1,500 left
+            // Purchase Level 2 Night Runner (1,500 coins) -> 1,500 left
             val buySkin = repo.purchaseOrSelectCosmetic(CharacterCosmetic.NIGHT_WANDERER)
             assertTrue(buySkin is ShopPurchaseResult.PurchasedAndEquipped)
 
-            // Purchase Amber Road Sparks effect (1,200 pts) -> 300 left
-            val buyEffect = repo.purchaseOrSelectEffect(RunnerEffect.EMERALD_FIREFLIES)
-            assertTrue(buyEffect is ShopPurchaseResult.PurchasedAndEquipped)
-
             val profile = repo.profileFlow.first()
-            assertEquals(300, profile.forestPoints)
+            assertEquals(1500, profile.totalCoins)
+            assertEquals(0, profile.forestPoints)
             assertEquals(GameTheme.GREEN_DAYLIGHT.id, profile.selectedThemeId)
             assertEquals(CharacterCosmetic.NIGHT_WANDERER.id, profile.selectedCosmeticId)
-            assertEquals(RunnerEffect.EMERALD_FIREFLIES.id, profile.selectedEffectId)
             assertTrue(repo.unlockedThemeIds(profile).contains(GameTheme.GREEN_DAYLIGHT.id))
             assertTrue(repo.unlockedCosmeticIds(profile).contains(CharacterCosmetic.NIGHT_WANDERER.id))
-            assertTrue(repo.unlockedEffectIds(profile).contains(RunnerEffect.EMERALD_FIREFLIES.id))
 
             // Re-equipping already unlocked item costs 0
             val reEquip = repo.purchaseOrSelectTheme(GameTheme.DARK_SPOOKY)
             assertTrue(reEquip is ShopPurchaseResult.EquippedExisting)
-            assertEquals(300, repo.profileFlow.first().forestPoints)
+            assertEquals(1500, repo.profileFlow.first().totalCoins)
 
             repo.resetAllProgress()
             val afterReset = repo.profileFlow.first()
             assertEquals(0, afterReset.personalBest)
             assertEquals(0, afterReset.forestPoints)
+            assertEquals(0, afterReset.totalCoins)
             assertTrue(repo.historyFlow.first().isEmpty())
         } finally {
             db.close()
