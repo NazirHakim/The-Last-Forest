@@ -171,7 +171,7 @@ class ProceduralAudioEngine {
                 val spec = themeSynthSpec(theme)
                 val sixteenthPeriod = 60.0 / (spec.bpm * 4.0)
                 val barDuration = sixteenthPeriod * 16.0
-                val harpStepPeriod = 0.62
+                val harpStepPeriod = if (targetRelax > 0.5) 0.92 else 0.62
 
                 for (i in chunk.indices) {
                     t += dt
@@ -204,7 +204,7 @@ class ProceduralAudioEngine {
                     val padSweep = (0.04 + 0.06 * (0.5 + 0.5 * sin(t * 0.35))) * advMix +
                         (0.028 + 0.025 * (0.5 + 0.5 * sin(t * 0.18))) * relaxMix
                     padLp += (padRaw - padLp) * padSweep
-                    val padGain = (0.34 - smoothIntensity * 0.05) * advMix + 0.46 * relaxMix
+                    val padGain = (0.34 - smoothIntensity * 0.05) * advMix + 0.34 * relaxMix
                     val padSignal = padLp * padGain
 
                     // 3. Adventure arpeggio texture (scales density & shimmer with Speed 1..6)
@@ -241,8 +241,8 @@ class ProceduralAudioEngine {
                             val hFreq = spec.arpNotes[noteIdx]
                             val hAttack = (stepPhase * 38.0).coerceAtMost(1.0)
                             val hEnv = exp(-stepPhase * 3.1) * hAttack
-                            val harp = sin(2.0 * PI * hFreq * t) * 0.26 +
-                                sin(2.0 * PI * (hFreq * 2.0) * t) * 0.05 * exp(-stepPhase * 7.0)
+                            val harp = sin(2.0 * PI * hFreq * t) * 0.18 +
+                                sin(2.0 * PI * (hFreq * 2.0) * t) * 0.025 * exp(-stepPhase * 7.0)
                             relaxMelody = harp * hEnv * relaxMix
                         }
                     }
@@ -278,13 +278,13 @@ class ProceduralAudioEngine {
                     // 5. Live weather-driven ambient sound bed (amplified gently in Relax mode)
                     ambientLp1 += (white - ambientLp1) * 0.12
                     ambientLp2 += (ambientLp1 - ambientLp2) * 0.035
-                    val ambientGain = (1.0 - smoothIntensity * 0.30) * advMix + 1.18 * relaxMix
+                    val ambientGain = (1.0 - smoothIntensity * 0.30) * advMix + 0.55 * relaxMix
                     var envAmbient = 0.0
 
                     when (weather) {
                         WeatherMode.RAIN -> {
                             // Steady filtered rain hiss + periodic distant rolling thunder
-                            val rain = (highCrisp * 0.58 + (ambientLp1 - ambientLp2) * 0.68) * 0.115
+                            val rain = (highCrisp * 0.58 * advMix + (ambientLp1 - ambientLp2) * 0.42) * 0.085
                             thunderTimer -= dt
                             if (thunderTimer < 0.0) {
                                 thunderTimer = 8.5 + rng.nextDouble() * 7.5
@@ -293,27 +293,27 @@ class ProceduralAudioEngine {
                                 val phase = (2.2 - thunderTimer) / 2.2
                                 sin(phase * PI) * exp(-phase * 1.35)
                             } else 0.0
-                            val thunderRumble = ambientLp2 * thunderEnv * 0.30
+                            val thunderRumble = ambientLp2 * thunderEnv * 0.30 * advMix
                             envAmbient = (rain + thunderRumble) * ambientGain
                         }
                         WeatherMode.SNOW -> {
                             // Crisp high-altitude cold whistling wind + soft air hush
                             val whistleMod = 0.5 + 0.5 * sin(t * 0.58)
-                            val coldWind = (ambientLp1 - ambientLp2) * (0.060 + 0.045 * whistleMod) +
-                                sin(2.0 * PI * (540.0 + whistleMod * 195.0) * t) * 0.015 * whistleMod +
+                            val coldWind = (ambientLp1 - ambientLp2) * (0.045 + 0.025 * whistleMod) +
+                                sin(2.0 * PI * (540.0 + whistleMod * 195.0) * t) * 0.015 * whistleMod * advMix +
                                 ambientLp2 * 0.038
                             envAmbient = coldWind * ambientGain
                         }
                         WeatherMode.WIND -> {
                             // Surging sweeping wind gusts through jungle canopy
                             val gust = 0.5 + 0.5 * sin(t * 0.44 + sin(t * 0.19) * 0.8)
-                            val sweeping = (ambientLp1 - ambientLp2) * (0.085 + 0.115 * gust) +
-                                ambientLp2 * (0.095 + 0.075 * gust)
+                            val sweeping = (ambientLp1 - ambientLp2) * (0.085 * advMix + 0.115 * gust * advMix + 0.035 * relaxMix) +
+                                ambientLp2 * (0.095 * advMix + 0.045 * relaxMix)
                             envAmbient = sweeping * ambientGain
                         }
                         WeatherMode.SUNNY -> {
                             // Soft warm jungle breeze + gentle distant songbirds
-                            val breeze = ambientLp2 * (0.048 + 0.022 * sin(t * 0.28))
+                            val breeze = ambientLp2 * (0.048 * advMix + 0.030 * relaxMix + 0.012 * sin(t * 0.28))
                             birdTimer -= dt
                             if (birdTimer < 0.0) {
                                 birdTimer = (if (relaxMix > 0.5) 2.8 else 4.2) + rng.nextDouble() * 4.5
@@ -321,7 +321,7 @@ class ProceduralAudioEngine {
                             val chirp = if (birdTimer < 0.24) {
                                 val ct = (0.24 - birdTimer) / 0.24
                                 val chirpFreq = 2150.0 + sin(ct * PI * 3.0) * 320.0
-                                sin(2.0 * PI * chirpFreq * t) * sin(ct * PI) * 0.038
+                                sin(2.0 * PI * chirpFreq * t) * sin(ct * PI) * 0.038 * advMix
                             } else 0.0
                             envAmbient = (breeze + chirp) * ambientGain
                         }
@@ -364,11 +364,18 @@ class ProceduralAudioEngine {
             doubleArrayOf(110.00, 82.41, 98.00, 73.42), // A major
             doubleArrayOf(87.31, 65.41, 73.42, 58.27)  // F major
         )
-        val idx = (theme.worldNumber - 1).coerceAtLeast(0)
-        val roots = if (theme.musicMinor) {
-            minorRoots[idx % minorRoots.size]
+        val worldIndex = (theme.worldNumber - 1).coerceAtLeast(0)
+        val baseRoots = if (theme.musicMinor) {
+            minorRoots[worldIndex % minorRoots.size]
         } else {
-            majorRoots[idx % majorRoots.size]
+            majorRoots[worldIndex % majorRoots.size]
+        }
+        // Give every world its own key centre and progression rotation instead of reusing
+        // the same four root patterns unchanged across all 24 environments.
+        val semitoneShift = ((worldIndex * 5) % 13) - 6
+        val transposeRatio = exp(kotlin.math.ln(2.0) * semitoneShift / 12.0)
+        val roots = DoubleArray(baseRoots.size) { i ->
+            baseRoots[(i + worldIndex % baseRoots.size) % baseRoots.size] * transposeRatio
         }
         val thirdRatio = if (theme.musicMinor) 1.1892 else 1.2599
         val base = roots[0] * 4.0
@@ -377,7 +384,7 @@ class ProceduralAudioEngine {
         val seventh = base * if (theme.musicMinor) 1.7818 else 1.8877
         val octave = base * 2.0
         val ninth = base * 2.2449
-        val arpNotes = when (theme.sceneryKit) {
+        val baseArpNotes = when (theme.sceneryKit) {
             SceneryKit.NEON_CITY, SceneryKit.UNDERGROUND_TUNNEL ->
                 doubleArrayOf(base, fifth, octave, seventh, fifth, third, base, ninth * 0.5)
             SceneryKit.VILLAGE_LIFE, SceneryKit.COASTAL_BEACH ->
@@ -385,8 +392,12 @@ class ProceduralAudioEngine {
             else ->
                 doubleArrayOf(base, third, fifth, seventh, fifth, third, base * 1.1225, fifth)
         }
+        val patternRotation = (worldIndex * 3) % baseArpNotes.size
+        val arpNotes = DoubleArray(baseArpNotes.size) { i ->
+            baseArpNotes[(i + patternRotation) % baseArpNotes.size]
+        }
         return ThemeSynthSpec(
-            bpm = theme.musicBpm,
+            bpm = theme.musicBpm + (worldIndex % 5) * 1.25,
             bassRoots = roots,
             thirdRatio = thirdRatio,
             arpNotes = arpNotes

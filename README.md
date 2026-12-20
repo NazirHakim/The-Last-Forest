@@ -57,13 +57,16 @@ Prerequisites: JDK 17, Android SDK matching `compileSdk = 37` / `minSdk = 24`.
 The debug APK is generated at:
 `app/build/outputs/apk/debug/app-debug.apk`
 
+The signed Google Play Android App Bundle is generated at:
+`app/build/outputs/bundle/release/app-release.aab` (requires the release upload keystore and signing secrets).
+
 For signed release builds, set the following environment variables (never commit keystores or passwords):
 - `KEYSTORE_PATH` (path to `.jks` upload keystore with key alias `upload`)
 - `STORE_PASSWORD`
 - `KEY_PASSWORD`
 
 ```bash
-./gradlew :app:assembleRelease
+./gradlew :app:assembleRelease :app:bundleRelease
 ```
 
 ## Screenshots
@@ -79,6 +82,8 @@ Store listing draft copy and asset checklists are in [docs/STORE_LISTING.md](doc
 - Never commit API keys, keystores, passwords, or private credentials.
 
 ## Asset Credits
+
+See [Resource Pack Audit](docs/RESOURCE_PACK_AUDIT.md) for the exact bundled asset coverage and the remaining world-pack gaps.
 
 - **3D Character Model:** Quaternius — Universal Base Characters (CC0 1.0 Public Domain)
 - **Environment PBR Textures:** Poly Haven (CC0 1.0 Public Domain)

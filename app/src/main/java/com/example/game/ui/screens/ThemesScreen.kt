@@ -33,10 +33,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.outlined.Park
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,6 +75,7 @@ import com.example.game.model.GameTheme
 import com.example.game.model.RunnerEffect
 import com.example.game.model.SceneryKit
 import com.example.game.ui.components.WandererLevelPreview
+import com.example.game.ui.components.MetallicGoldCoinIcon
 import com.example.ui.theme.ForestNight
 import com.example.ui.theme.ForestVoid
 import kotlinx.coroutines.launch
@@ -91,10 +91,6 @@ private sealed interface PendingPurchase {
         override val label: String = cosmetic.displayName
         override val cost: Int = cosmetic.unlockPointsCost
     }
-    data class EffectItem(val effect: RunnerEffect) : PendingPurchase {
-        override val label: String = effect.displayName
-        override val cost: Int = effect.unlockPointsCost
-    }
 }
 
 @Composable
@@ -109,12 +105,11 @@ fun ThemesScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
     var pendingPurchase by remember { mutableStateOf<PendingPurchase?>(null) }
 
     val selectedTheme = GameTheme.fromId(profile.selectedThemeId)
     val selectedCosmetic = CharacterCosmetic.fromId(profile.selectedCosmeticId)
-    val selectedEffect = RunnerEffect.fromId(profile.selectedEffectId)
 
     val unlockedThemes = remember(profile.unlockedThemesCsv, profile.selectedThemeId) {
         profile.unlockedThemesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet() +
@@ -124,12 +119,7 @@ fun ThemesScreen(
         profile.unlockedCosmeticsCsv.split(",").map { CharacterCosmetic.fromId(it.trim()).id }.toSet() +
             setOf(CharacterCosmetic.FOREST_EXPLORER.id, selectedCosmetic.id)
     }
-    val unlockedEffects = remember(profile.unlockedEffectsCsv, profile.selectedEffectId) {
-        profile.unlockedEffectsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet() +
-            setOf(RunnerEffect.NONE.id, selectedEffect.id)
-    }
-
-    val points = profile.forestPoints
+    val coins = profile.totalCoins + profile.forestPoints
     val allWorlds = GameTheme.entries
     val initialPage = allWorlds.indexOf(selectedTheme).coerceAtLeast(0)
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { allWorlds.size })
@@ -138,11 +128,11 @@ fun ThemesScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ForestVoid.copy(alpha = 0.97f))
+            .background(ForestVoid)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 20.dp, vertical = 8.dp)
     ) {
-        // Header bar with Forest Points balance
+        // Header bar with coin balance
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -172,28 +162,37 @@ fun ThemesScreen(
                 )
             }
 
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = ForestNight,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-                modifier = Modifier.testTag("shop_points_balance")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = ForestNight,
+                    border = BorderStroke(1.dp, Color(0xFFF2C94C).copy(alpha = 0.55f)),
+                    modifier = Modifier.testTag("shop_coins_balance")
                 ) {
-                    Icon(
-                        Icons.Outlined.Park,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "$points pts",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MetallicGoldCoinIcon(size = 17.dp)
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "$coins coins",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color(0xFFF2C94C),
+                            maxLines = 1
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("Close", softWrap = false, maxLines = 1)
                 }
             }
         }
@@ -216,12 +215,6 @@ fun ThemesScreen(
                 onClick = { selectedTab = 1 },
                 text = { Text("Runner Lv 1-5") },
                 modifier = Modifier.testTag("shop_tab_characters")
-            )
-            Tab(
-                selected = selectedTab == 2,
-                onClick = { selectedTab = 2 },
-                text = { Text("Effects") },
-                modifier = Modifier.testTag("shop_tab_effects")
             )
         }
 
@@ -264,7 +257,7 @@ fun ThemesScreen(
                         val unlocked = unlockedThemes.contains(theme.id) || theme.unlockPointsCost == 0
                         val isSelected = theme == selectedTheme
                         val accent = theme.composeAccent()
-                        val canAfford = points >= theme.unlockPointsCost
+                        val canAfford = coins >= theme.unlockPointsCost
 
                         Surface(
                             modifier = Modifier
@@ -385,7 +378,7 @@ fun ThemesScreen(
                                                 Icon(
                                                     imageVector = when {
                                                         isSelected -> Icons.Filled.CheckCircle
-                                                        unlocked -> Icons.Outlined.Park
+                                                        unlocked -> Icons.Filled.CheckCircle
                                                         else -> Icons.Filled.Lock
                                                     },
                                                     contentDescription = null,
@@ -396,14 +389,14 @@ fun ThemesScreen(
                                                     text = when {
                                                         isSelected -> "Equipped"
                                                         unlocked -> "Select World"
-                                                        else -> "Unlock (${theme.unlockPointsCost} pts)"
+                                                        else -> "Unlock (${theme.unlockPointsCost} coins)"
                                                     },
                                                     style = MaterialTheme.typography.labelLarge
                                                 )
                                             }
                                             if (!unlocked && !canAfford) {
                                                 Text(
-                                                    text = "Need ${theme.unlockPointsCost - points} more pts",
+                                                    text = "Need ${theme.unlockPointsCost - coins} more coins",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = Color.White.copy(alpha = 0.72f)
                                                 )
@@ -526,7 +519,7 @@ fun ThemesScreen(
                         val unlocked = unlockedCosmetics.contains(cosmetic.id) || cosmetic.unlockPointsCost == 0
                         val isSelected = cosmetic == selectedCosmetic
                         val accent = Color(cosmetic.scarfHex)
-                        val canAfford = points >= cosmetic.unlockPointsCost
+                        val canAfford = coins >= cosmetic.unlockPointsCost
 
                         Surface(
                             modifier = Modifier
@@ -592,90 +585,6 @@ fun ThemesScreen(
                 }
             }
 
-            // C. Special Visual Effects
-            else -> {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 250.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    items(RunnerEffect.entries) { effect ->
-                        val unlocked = unlockedEffects.contains(effect.id) || effect.unlockPointsCost == 0
-                        val isSelected = effect == selectedEffect
-                        val accent = Color(effect.primaryHex)
-                        val canAfford = points >= effect.unlockPointsCost
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable {
-                                    if (unlocked) {
-                                        onSelectOrBuyEffect(effect)
-                                    } else if (canAfford) {
-                                        pendingPurchase = PendingPurchase.EffectItem(effect)
-                                    } else {
-                                        onSelectOrBuyEffect(effect)
-                                    }
-                                }
-                                .testTag("effect_card_${effect.id}"),
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (isSelected) Color(0xFF163225) else ForestNight,
-                            border = BorderStroke(
-                                width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .background(
-                                            Brush.radialGradient(
-                                                listOf(Color(effect.primaryHex), Color(effect.secondaryHex).copy(alpha = 0.25f))
-                                            ),
-                                            CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Filled.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    StatusBadge(
-                                        unlocked = unlocked,
-                                        isSelected = isSelected,
-                                        price = effect.unlockPointsCost,
-                                        canAfford = canAfford,
-                                        accent = accent
-                                    )
-                                    Text(
-                                        text = effect.displayName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = effect.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -684,20 +593,19 @@ fun ThemesScreen(
         AlertDialog(
             onDismissRequest = { pendingPurchase = null },
             title = { Text("Unlock ${confirm.label}?") },
-            text = { Text("Spend ${confirm.cost} Forest Points to permanently unlock and equip ${confirm.label}?") },
+            text = { Text("Spend ${confirm.cost} coins to permanently unlock and equip ${confirm.label}?") },
             confirmButton = {
                 Button(
                     onClick = {
                         when (confirm) {
                             is PendingPurchase.ThemeItem -> onSelectOrBuyTheme(confirm.theme)
                             is PendingPurchase.CosmeticItem -> onSelectOrBuyCosmetic(confirm.cosmetic)
-                            is PendingPurchase.EffectItem -> onSelectOrBuyEffect(confirm.effect)
                         }
                         pendingPurchase = null
                     },
                     modifier = Modifier.testTag("shop_confirm_purchase")
                 ) {
-                    Text("Unlock (${confirm.cost} pts)")
+                    Text("Unlock (${confirm.cost} coins)")
                 }
             },
             dismissButton = {
@@ -826,7 +734,7 @@ private fun StatusBadge(
             Icon(
                 imageVector = when {
                     isSelected -> Icons.Filled.CheckCircle
-                    unlocked -> Icons.Outlined.Park
+                    unlocked -> Icons.Filled.CheckCircle
                     else -> Icons.Filled.Lock
                 },
                 contentDescription = null,
@@ -842,7 +750,7 @@ private fun StatusBadge(
                 text = when {
                     isSelected -> "EQUIPPED"
                     unlocked -> "UNLOCKED"
-                    else -> "$price PTS"
+                    else -> "$price COINS"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = when {
