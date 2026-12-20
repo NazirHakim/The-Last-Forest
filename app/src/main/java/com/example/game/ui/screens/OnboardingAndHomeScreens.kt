@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -46,7 +45,6 @@ import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.Park
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,12 +84,12 @@ import com.example.game.model.AudioMode
 import com.example.game.model.CharacterCosmetic
 import com.example.game.model.ControlMode
 import com.example.game.model.GameTheme
-import com.example.game.model.RunnerEffect
 import com.example.game.model.TimeOfDayMode
 import com.example.game.model.WeatherMode
 import com.example.game.ui.components.ControlIllustration
 import com.example.game.ui.components.LastForestEmblem
 import com.example.game.ui.components.MetallicGoldCoinIcon
+import com.example.game.ui.components.WandererLevelPreview
 import com.example.ui.theme.ForestNight
 import com.example.ui.theme.ForestVoid
 
@@ -411,7 +409,6 @@ fun HomeScreen(
 ) {
     val activeTheme = GameTheme.fromId(profile.selectedThemeId)
     val activeCosmetic = CharacterCosmetic.fromId(profile.selectedCosmeticId)
-    val activeEffect = RunnerEffect.fromId(profile.selectedEffectId)
     val activeWeather = WeatherMode.fromId(profile.weatherModeId)
     val activeTimeOfDay = TimeOfDayMode.fromId(profile.timeOfDayModeId)
     val activeAudioMode = AudioMode.fromId(profile.audioModeId)
@@ -446,7 +443,7 @@ fun HomeScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar: Runner badge, Coins, Forest Points, Weather, Lighting, Audio mode, Settings
+            // Top bar: Runner badge, Coins, Weather, Lighting, Audio mode, Settings
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val showChipLabels = maxWidth >= 680.dp
                 Row(
@@ -497,7 +494,7 @@ fun HomeScreen(
                                 MetallicGoldCoinIcon(size = 18.dp)
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = profile.totalCoins.toString(),
+                                    text = (profile.totalCoins + profile.forestPoints).toString(),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = coinGold,
                                     fontWeight = FontWeight.SemiBold,
@@ -506,34 +503,6 @@ fun HomeScreen(
                             }
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = ForestNight.copy(alpha = 0.80f),
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
-                            modifier = Modifier.testTag("home_points_pill")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(
-                                    horizontal = if (showChipLabels) 10.dp else 8.dp,
-                                    vertical = 6.dp
-                                ),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Park,
-                                    contentDescription = "Forest Points",
-                                    tint = accent,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "${profile.forestPoints} pts",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = accent,
-                                    maxLines = 1
-                                )
-                            }
-                        }
                     }
 
                     Row(
@@ -692,8 +661,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "${activeTheme.displayName}  •  ${activeCosmetic.rankTitle}" +
-                            if (activeEffect != RunnerEffect.NONE) "  •  ${activeEffect.displayName}" else "",
+                        text = "${activeTheme.displayName}  •  ${activeCosmetic.rankTitle}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.82f),
                         maxLines = 1,
@@ -837,7 +805,7 @@ fun HomeScreen(
                                     .testTag("characters_button"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Filled.DirectionsRun, contentDescription = null, modifier = Modifier.size(18.dp))
+                                WandererLevelPreview(cosmetic = activeCosmetic, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(5.dp))
                                 Text("Characters", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
