@@ -27,7 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.example.game.data.PlayerProfileEntity
 import com.example.game.model.CharacterCosmetic
 import com.example.game.ui.components.MetallicGoldCoinIcon
+import com.example.game.ui.components.WandererLevelPreview
 import com.example.ui.theme.ForestNight
 import com.example.ui.theme.ForestVoid
 
@@ -144,17 +145,19 @@ fun CharacterShowroomScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
+                    OutlinedButton(
                         onClick = onBack,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
-                            .background(ForestNight.copy(alpha = 0.80f), CircleShape)
-                            .testTag("showroom_back_button")
+                            .height(44.dp)
+                            .widthIn(min = 92.dp)
+                            .testTag("showroom_back_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White
-                        )
+                        Icon(Icons.Filled.Close, contentDescription = "Close", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Close", maxLines = 1, softWrap = false)
                     }
                     Spacer(Modifier.width(10.dp))
                     Column {
@@ -456,6 +459,10 @@ fun CharacterShowroomScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            WandererLevelPreview(
+                                cosmetic = cosmetic,
+                                modifier = Modifier.size(28.dp)
+                            )
                             if (isCurrentlyEquipped) {
                                 Icon(
                                     Icons.Filled.CheckCircle,
