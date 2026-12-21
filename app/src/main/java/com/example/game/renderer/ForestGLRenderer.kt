@@ -639,16 +639,7 @@ class ForestGLRenderer(
             drawWithModel(pineBotanical.canopyMesh)
         }
 
-        // Soft ambient moonlight glow ring on the clearing floor (no harsh dark shadow disc)
-        GLES20.glDepthMask(false)
-        GLES20.glUniform1i(shader.uMode, 4)
-        GLES20.glUniform3fv(shader.uPrimaryColor, 1, hexToRgb(cosmetic.lanternHex), 0)
-        GLES20.glUniform1f(shader.uAlpha, 0.16f)
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, 0f, 0.015f, 0f)
-        Matrix.scaleM(modelMatrix, 0, 1.85f, 1f, 1.85f)
-        drawWithModel(unitQuad)
-        GLES20.glDepthMask(true)
+        // Keep the character's feet area clean: no artificial ground shadow or glow disc.
 
         // 3. Draw centered 360-degree rotatable character with calm idle breathing
         val glbChar = characterModels[cosmetic.modelAssetFile] ?: riggedWandererGlb
@@ -1831,7 +1822,8 @@ class ForestGLRenderer(
             trailInitialized = false
             return
         }
-        val showEffect = effect != RunnerEffect.NONE || cosmetic.level >= 5
+        // Cosmetic trails and aura effects are intentionally disabled for clean, readable gameplay.
+        val showEffect = false
         if (!showEffect) {
             trailInitialized = false
             return
