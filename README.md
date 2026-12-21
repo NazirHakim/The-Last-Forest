@@ -58,7 +58,7 @@ The debug APK is generated at:
 `app/build/outputs/apk/debug/app-debug.apk`
 
 For signed release builds and Google Play submission, configure the following GitHub Actions repository secrets (never commit keystores or passwords):
-- `KEYSTORE_PATH` (path to `.jks` upload keystore with key alias `upload`)
+- `KEYSTORE_BASE64` (base64-encoded `.jks` upload keystore with key alias `upload`)
 - `STORE_PASSWORD`
 - `KEY_PASSWORD`
 
@@ -66,7 +66,7 @@ For signed release builds and Google Play submission, configure the following Gi
 ./gradlew :app:assembleRelease :app:bundleRelease
 ```
 
-The signed Play Store upload bundle is generated at `app/build/outputs/bundle/release/app-release.aab` when a version tag (for example `v1.0.0`) is pushed and all signing secrets are configured. The debug APK is for testing only and must not be submitted to Google Play.
+The signed Play Store upload bundle is generated at `app/build/outputs/bundle/release/app-release.aab` when a version tag (for example `v1.0.0`) is pushed and all signing secrets are configured. For local release builds, set `KEYSTORE_PATH` to your keystore file path as well as the store/key passwords. The debug APK is for testing only and must not be submitted to Google Play.
 
 ## Screenshots
 
