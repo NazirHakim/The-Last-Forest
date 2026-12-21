@@ -924,7 +924,7 @@ fun GameOverOverlay(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
                             .height(48.dp)
-                            .widthIn(min = 92.dp)
+                            .width(112.dp)
                             .testTag("gameover_close_button"),
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
