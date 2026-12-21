@@ -1831,7 +1831,8 @@ class ForestGLRenderer(
             trailInitialized = false
             return
         }
-        val showEffect = effect != RunnerEffect.NONE || cosmetic.level >= 5
+        // Cosmetic trails and aura effects are intentionally disabled for clean, readable gameplay.
+        val showEffect = false
         if (!showEffect) {
             trailInitialized = false
             return
