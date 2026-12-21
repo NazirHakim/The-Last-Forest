@@ -319,6 +319,12 @@ object GltfAssetLoader {
                 if (baseTex != null) {
                     val idx = baseTex.optInt("index", -1)
                     if (idx in textures.indices) albedoTex = textures[idx]
+                } else {
+                    // glTF baseColorFactor is linear; shader converts uPrimaryColor via toLinear(),
+                    // so encode to sRGB once here to preserve accurate natural skin, hair & outfit hues.
+                    for (c in 0..2) {
+                        tint[c] = Math.pow(tint[c].coerceIn(0f, 1f).toDouble(), 1.0 / 2.2).toFloat()
+                    }
                 }
             }
             val nTex = mat.optJSONObject("normalTexture")
@@ -705,12 +711,40 @@ class LoadedRiggedGltf(
     private var blendElapsed: Float = 1f
     private var blendDuration: Float = 0.16f
 
-    private val footLeftIdx: Int = nameToNodeIdx["foot_l"] ?: -1
-    private val footRightIdx: Int = nameToNodeIdx["foot_r"] ?: -1
+    private val footLeftIdx: Int = nameToNodeIdx["foot_l"] ?: nameToNodeIdx["Foot.L"] ?: -1
+    private val footRightIdx: Int = nameToNodeIdx["foot_r"] ?: nameToNodeIdx["Foot.R"] ?: -1
     private val headIdx: Int = nameToNodeIdx["Head"] ?: -1
-    private val spine03Idx: Int = nameToNodeIdx["spine_03"] ?: -1
-    private val restFootBaselineY: Float = 0.084f
+    private val spineAttachIdx: Int = nameToNodeIdx["spine_03"] ?: nameToNodeIdx["Torso"] ?: -1
+    private val restMinY: Float
+    private val restHeight: Float
+    private val restFootBaselineY: Float
     private var smoothGroundOffsetY: Float = 0f
+
+    init {
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        for (prim in primitives) {
+            val pos = prim.positions
+            var i = 1
+            while (i < pos.size) {
+                val y = pos[i]
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+                i += 3
+            }
+        }
+        restMinY = if (minY.isFinite()) minY else 0f
+        restHeight = if (minY.isFinite() && maxY.isFinite() && (maxY - minY) > 0.1f) maxY - minY else 1.82f
+        restFootBaselineY = if (nameToNodeIdx.containsKey("foot_l")) 0.084f else (restHeight * 0.046f)
+    }
+
+    /** Normalized uniform scale factor so every rigged character stands at consistent game height. */
+    fun normalizedScaleForHeight(targetHeightMeters: Float = 1.70f): Float {
+        return (targetHeightMeters / restHeight.coerceAtLeast(0.5f)).coerceIn(0.25f, 1.4f)
+    }
+
+    val rawHeight: Float get() = restHeight
+    val rawMinY: Float get() = restMinY
 
     /**
      * Smoothly damped vertical offset aligning the lowest planted foot bone onto Y=0 during
@@ -719,6 +753,34 @@ class LoadedRiggedGltf(
     val groundedOffsetY: Float get() = smoothGroundOffsetY
 
     fun hasClip(name: String): Boolean = clips.containsKey(name)
+
+    /** Resolves a logical animation role across UAL and Quaternius Animated Men/Women clip sets. */
+    fun resolveClip(role: String): String {
+        val candidates = when (role) {
+            "idle" -> listOf("Idle_Loop", "Female_Idle", "Man_Idle", "Idle", "Female_Standing", "Man_Standing")
+            "jog" -> listOf("Jog_Fwd_Loop", "Female_Run", "Man_Run", "Run", "Female_Walk", "Man_Walk", "Walk")
+            "sprint" -> listOf("Sprint_Loop", "Female_Run", "Man_Run", "Run")
+            "jump_start" -> listOf("Jump_Start", "Female_RunningJump", "Man_RunningJump", "Female_Jump", "Man_Jump")
+            "jump_loop" -> listOf("Jump_Loop", "Female_RunningJump", "Man_RunningJump", "Female_Jump", "Man_Jump")
+            "jump_land" -> listOf("Jump_Land", "Female_Idle", "Man_Idle", "Idle_Loop")
+            "slide" -> listOf("Crouch_Fwd_Loop", "Female_Roll", "Man_Roll", "Roll")
+            "death" -> listOf("Death01", "Female_Death", "Man_Death", "Death")
+            else -> listOf(role)
+        }
+        return candidates.firstOrNull { clips.containsKey(it) } ?: clips.keys.firstOrNull().orEmpty()
+    }
+
+    fun getUpperSpineWorldMatrix(out: FloatArray): Boolean {
+        if (spineAttachIdx !in nodes.indices) return false
+        System.arraycopy(worldMats[spineAttachIdx], 0, out, 0, 16)
+        return true
+    }
+
+    fun getHeadWorldMatrix(out: FloatArray): Boolean {
+        if (headIdx !in nodes.indices) return false
+        System.arraycopy(worldMats[headIdx], 0, out, 0, 16)
+        return true
+    }
 
     /**
      * Evaluates the requested animation clip with smooth crossfade pose blending whenever the clip changes,
@@ -807,7 +869,7 @@ class LoadedRiggedGltf(
 
         // Subtle head stabilization: blend Head slightly toward its calm rest rotation so the
         // runner keeps a steady athletic focus down the trail rather than bobbing mechanically.
-        if (headStabilize > 0.01f && headIdx in nodes.indices && spine03Idx in nodes.indices) {
+        if (headStabilize > 0.01f && headIdx in nodes.indices && spineAttachIdx in nodes.indices) {
             val restR = nodes[headIdx].baseRotation
             var cx = nodeR[headIdx][0]; var cy = nodeR[headIdx][1]; var cz = nodeR[headIdx][2]; var cw = nodeR[headIdx][3]
             var rx = restR[0]; var ry = restR[1]; var rz = restR[2]; var rw = restR[3]
@@ -878,14 +940,19 @@ class LoadedRiggedGltf(
     fun draw(shader: ShaderProgram, bodyTint: FloatArray) {
         val stride = GpuMesh.FLOATS_PER_VERTEX * 4
         for (prim in primitives) {
-            // Only apply cosmetic tint subtly to the outfit mesh; keep skin/eyes/hair natural!
-            val isBody = prim.materialName.contains("Body", ignoreCase = true)
-            if (isBody) {
-                tintTmp[0] = bodyTint[0]
-                tintTmp[1] = bodyTint[1]
-                tintTmp[2] = bodyTint[2]
+            // Multiply embedded glTF baseColorFactor tint cleanly, and apply cosmetic outfit tint
+            // only to Body / Shirt / Jacket materials so skin, hair & eyes always stay natural!
+            val isOutfit = prim.materialName.contains("Body", ignoreCase = true) ||
+                prim.materialName.contains("Shirt", ignoreCase = true) ||
+                prim.materialName.contains("Jacket", ignoreCase = true)
+            if (isOutfit) {
+                tintTmp[0] = (prim.tint[0] * bodyTint[0]).coerceIn(0f, 1f)
+                tintTmp[1] = (prim.tint[1] * bodyTint[1]).coerceIn(0f, 1f)
+                tintTmp[2] = (prim.tint[2] * bodyTint[2]).coerceIn(0f, 1f)
             } else {
-                tintTmp[0] = 1f; tintTmp[1] = 1f; tintTmp[2] = 1f
+                tintTmp[0] = prim.tint[0]
+                tintTmp[1] = prim.tint[1]
+                tintTmp[2] = prim.tint[2]
             }
 
             GLES20.glUniform3fv(shader.uPrimaryColor, 1, tintTmp, 0)

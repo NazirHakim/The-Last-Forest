@@ -395,15 +395,22 @@ class ShaderProgram {
                     vec3 skyGrad = mix(skyBottomLin, skyTopLin, zenithMix);
                     vec3 colLin = mix(fogLinear, skyGrad, horizonMix);
 
-                    // Soft atmospheric night/twilight stars above the canopy horizon
-                    float showStars = step(0.32, uNightFactor);
-                    if (y > 0.54 && showStars > 0.5) {
-                        vec2 starCell = floor(vec2(vTexCoord.x * uAspect * 54.0, y * 54.0));
-                        float starSeed = hash21(starCell);
-                        if (starSeed > 0.974) {
-                            float twinkle = 0.42 + 0.58 * sin(uTime * 1.9 + starSeed * 45.0);
-                            float starFade = smoothstep(0.54, 0.80, y) * smoothstep(0.30, 0.85, uNightFactor);
-                            colLin += toLinear(uCelestialColor) * twinkle * starFade * 0.62;
+                    // Smooth circular soft twilight/night stars above the canopy horizon (zero square pixels)
+                    float showStars = smoothstep(0.28, 0.85, uNightFactor);
+                    if (y > 0.50 && showStars > 0.01) {
+                        vec2 starUv = vec2(vTexCoord.x * uAspect * 26.0, y * 26.0);
+                        vec2 cellId = floor(starUv);
+                        vec2 cellLocal = fract(starUv) - 0.5;
+                        float seedA = hash21(cellId);
+                        if (seedA > 0.90) {
+                            vec2 jitter = vec2(hash21(cellId + 11.3) - 0.5, hash21(cellId + 27.1) - 0.5) * 0.55;
+                            float d = length(cellLocal - jitter);
+                            float radius = mix(0.06, 0.13, hash21(cellId + 41.7));
+                            float pinpoint = 1.0 - smoothstep(0.0, radius, d);
+                            pinpoint = pinpoint * pinpoint;
+                            float twinkle = 0.65 + 0.35 * sin(uTime * 1.15 + seedA * 38.0);
+                            float starFade = smoothstep(0.50, 0.78, y) * showStars;
+                            colLin += toLinear(uCelestialColor) * pinpoint * twinkle * starFade * 0.52;
                         }
                     }
 

@@ -21,6 +21,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -456,19 +457,34 @@ fun GameplayScreen(
                         }
                     }
 
-                    IconButton(
-                        onClick = onToggleAudioMode,
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = ForestVoid.copy(alpha = 0.62f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
                         modifier = Modifier
-                            .background(ForestVoid.copy(alpha = 0.62f), CircleShape)
-                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onToggleAudioMode)
                             .testTag("hud_audio_mode_toggle")
                     ) {
-                        Icon(
-                            imageVector = if (activeAudioMode == AudioMode.RELAX) Icons.Filled.Spa else Icons.Filled.MusicNote,
-                            contentDescription = "Audio mode ${activeAudioMode.displayName}",
-                            tint = if (activeAudioMode == AudioMode.RELAX) Color(0xFF9EEAF9) else Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Row(
+                            modifier = Modifier.height(48.dp).padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (activeAudioMode == AudioMode.RELAX) Icons.Filled.Spa else Icons.Filled.MusicNote,
+                                contentDescription = "Audio mode ${activeAudioMode.displayName}",
+                                tint = if (activeAudioMode == AudioMode.RELAX) Color(0xFF9EEAF9) else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = activeAudioMode.displayName.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (activeAudioMode == AudioMode.RELAX) Color(0xFF9EEAF9) else Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
 
                     IconButton(
@@ -575,7 +591,7 @@ fun GameplayScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(0.7f),
+                    modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(0.88f),
                     shape = RoundedCornerShape(22.dp),
                     color = ForestNight.copy(alpha = 0.95f),
                     border = BorderStroke(1.dp, accent.copy(alpha = 0.4f))
@@ -595,11 +611,14 @@ fun GameplayScreen(
                         Text(
                             text = "Score: $liveScore  •  Coins: $liveCoins  •  ${currentStage.speedLabel}",
                             style = MaterialTheme.typography.titleSmall,
-                            color = accent
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.height(2.dp))
                         Button(
                             onClick = onResumeClick,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -608,10 +627,15 @@ fun GameplayScreen(
                         ) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.action_resume))
+                            Text(
+                                text = stringResource(R.string.action_resume),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                         OutlinedButton(
                             onClick = onRestartClick,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -619,7 +643,11 @@ fun GameplayScreen(
                         ) {
                             Icon(Icons.Filled.Refresh, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.action_restart))
+                            Text(
+                                text = stringResource(R.string.action_restart),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -627,6 +655,7 @@ fun GameplayScreen(
                         ) {
                             OutlinedButton(
                                 onClick = onSettingsClick,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
@@ -634,10 +663,15 @@ fun GameplayScreen(
                             ) {
                                 Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.action_settings))
+                                Text(
+                                    text = stringResource(R.string.action_settings),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                             OutlinedButton(
                                 onClick = onHomeClick,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
@@ -645,7 +679,11 @@ fun GameplayScreen(
                             ) {
                                 Icon(Icons.Filled.Home, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.action_home))
+                                Text(
+                                    text = stringResource(R.string.action_home),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
@@ -883,15 +921,17 @@ fun GameOverOverlay(
 
                     OutlinedButton(
                         onClick = onClose,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
                             .height(48.dp)
+                            .widthIn(min = 92.dp)
                             .testTag("gameover_close_button"),
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Icon(Icons.Filled.Close, contentDescription = "Close", modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Close")
+                        Spacer(Modifier.width(5.dp))
+                        Text("Close", maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -939,7 +979,7 @@ fun GameOverOverlay(
                         )
                     }
 
-                    // Forest Points, Coins & Speed summary strip
+                    // Coins & Speed summary strip
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -952,7 +992,7 @@ fun GameOverOverlay(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "+${summary.forestPointsEarned} Forest Points  •  Total Coins: ${summary.totalCoins}",
+                                text = "Coins Earned: +${summary.coinsEarned}  •  Total Coins: ${summary.totalCoins}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = accent,
                                 fontWeight = FontWeight.SemiBold,

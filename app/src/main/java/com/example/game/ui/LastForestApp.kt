@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.game.model.GamePhase
 import com.example.game.model.GameTheme
 import com.example.game.renderer.ForestGLSurfaceView
+import com.example.game.ui.screens.CharacterShowroomScreen
 import com.example.game.ui.screens.GameplayScreen
 import com.example.game.ui.screens.HistoryStatsScreen
 import com.example.game.ui.screens.HomeScreen
@@ -126,7 +127,7 @@ fun LastForestApp(
                     onCycleTimeOfDay = { viewModel.cycleTimeOfDayMode() },
                     onToggleAudioMode = { viewModel.toggleAudioMode() },
                     onPlayClick = { viewModel.startRun() },
-                    onCharactersClick = { viewModel.openOverlay(MenuOverlay.THEMES, shopTab = 1) },
+                    onCharactersClick = { viewModel.openShowroom() },
                     onThemesClick = { viewModel.openOverlay(MenuOverlay.THEMES, shopTab = 0) },
                     onHistoryClick = { viewModel.openOverlay(MenuOverlay.HISTORY_STATS) },
                     onSettingsClick = { viewModel.openOverlay(MenuOverlay.SETTINGS) }
@@ -181,6 +182,21 @@ fun LastForestApp(
         }
 
         when (uiState.activeOverlay) {
+            MenuOverlay.SHOWROOM -> {
+                CharacterShowroomScreen(
+                    profile = profile,
+                    previewedCosmetic = uiState.showroomCosmetic,
+                    showroomYawDeg = uiState.showroomYawDeg,
+                    shopMessage = uiState.shopMessage,
+                    onPreviewCharacter = { viewModel.previewShowroomCharacter(it) },
+                    onRotateBy = { viewModel.rotateShowroom(it) },
+                    onResetRotation = { viewModel.resetShowroomRotation() },
+                    onSelectOrBuyCharacter = { viewModel.selectOrBuyCosmetic(it) },
+                    onOpenShop = { viewModel.openOverlay(MenuOverlay.THEMES, shopTab = 0) },
+                    onBack = { viewModel.closeOverlay() }
+                )
+            }
+
             MenuOverlay.THEMES -> {
                 ThemesScreen(
                     profile = profile,
@@ -189,6 +205,7 @@ fun LastForestApp(
                     onSelectOrBuyTheme = { viewModel.selectOrBuyTheme(it) },
                     onSelectOrBuyCosmetic = { viewModel.selectOrBuyCosmetic(it) },
                     onSelectOrBuyEffect = { viewModel.selectOrBuyEffect(it) },
+                    onOpenShowroom = { cosmetic -> viewModel.openShowroom(cosmetic) },
                     onBack = { viewModel.closeOverlay() }
                 )
             }

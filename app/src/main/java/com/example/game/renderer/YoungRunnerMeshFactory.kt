@@ -296,7 +296,8 @@ data class YoungRunnerMeshes(
     val shinShoe: GpuMesh,
     val jointSphere: GpuMesh,
     val scarf: GpuMesh,
-    val crest: GpuMesh
+    val crest: GpuMesh,
+    val hoodCap: GpuMesh
 ) {
     fun uploadToGpu() {
         torso.uploadToGpu()
@@ -309,6 +310,7 @@ data class YoungRunnerMeshes(
         jointSphere.uploadToGpu()
         scarf.uploadToGpu()
         crest.uploadToGpu()
+        hoodCap.uploadToGpu()
     }
 }
 
@@ -347,7 +349,7 @@ object YoungRunnerMeshFactory {
     private class Builder {
         private val data = ArrayList<Float>(6144)
 
-        private fun vert(
+        fun vert(
             x: Float, y: Float, z: Float,
             nx: Float, ny: Float, nz: Float,
             cr: Float, cg: Float, cb: Float,
@@ -565,7 +567,8 @@ object YoungRunnerMeshFactory {
         shinShoe = buildShinAndLoftedShoe(),
         jointSphere = buildOvalJointSphere(),
         scarf = buildFlowingScarf(),
-        crest = buildShoulderCrest()
+        crest = buildShoulderCrest(),
+        hoodCap = buildDrapedHoodCap()
     )
 
     private fun buildTailoredTorso(): GpuMesh = Builder().apply {
@@ -1014,5 +1017,96 @@ object YoungRunnerMeshFactory {
                 bVal = METAL_ON
             )
         }
+    }.build()
+
+    /**
+     * Sculpted draped fabric hood cowl that sits cleanly over the back, crown, and sides
+     * of a rigged character's Head bone while leaving the front face naturally open.
+     */
+    private fun buildDrapedHoodCap(): GpuMesh = Builder().apply {
+        // Outer rounded hood shell shifted slightly backward (-Z) so the face (+Z) stays visible in Showroom
+        val segs = 14
+        val rings = listOf(
+            // Base neck collar drape hugging shoulders behind neck
+            Triple(0.00f, -0.028f, floatArrayOf(0.128f, 0.145f, 0.72f)),
+            Triple(0.055f, -0.036f, floatArrayOf(0.142f, 0.158f, 0.84f)),
+            Triple(0.135f, -0.032f, floatArrayOf(0.148f, 0.162f, 0.96f)),
+            Triple(0.215f, -0.024f, floatArrayOf(0.140f, 0.150f, 1.02f)),
+            Triple(0.275f, -0.018f, floatArrayOf(0.112f, 0.122f, 0.98f)),
+            Triple(0.305f, -0.026f, floatArrayOf(0.055f, 0.068f, 0.92f))
+        )
+        // Build back/sides/top cowl arc from ~30 deg to ~330 deg (leaving front +Z opening clear)
+        val startAngle = 0.72f // radians from +X toward +Z (leaves front cone open)
+        val endAngle = (PI * 2.0).toFloat() - 0.72f
+        val pos = Array(rings.size) { Array(segs + 1) { FloatArray(3) } }
+        val nrm = Array(rings.size) { Array(segs + 1) { FloatArray(3) } }
+        for (ri in rings.indices) {
+            val cy = rings[ri].first
+            val cz = rings[ri].second
+            val rx = rings[ri].third[0]
+            val rz = rings[ri].third[1]
+            for (si in 0..segs) {
+                val u = si.toFloat() / segs
+                val th = startAngle + (endAngle - startAngle) * u
+                val fold = 1f + 0.028f * sin(u * PI.toFloat() * 5f + ri * 0.6f)
+                // glTF character faces +Z, so theta=PI/2 points forward (+Z). Shift angle by +PI/2 so open gap sits at +Z.
+                val worldTh = th + PI.toFloat() * 0.5f
+                val cx = cos(worldTh) * rx * fold
+                val pz = cz + sin(worldTh) * rz * fold
+                pos[ri][si][0] = cx
+                pos[ri][si][1] = cy
+                pos[ri][si][2] = pz
+                val nx = cos(worldTh)
+                val nz = sin(worldTh)
+                val ny = if (ri >= rings.size - 2) 0.55f else 0.12f
+                val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
+                nrm[ri][si][0] = nx / len
+                nrm[ri][si][1] = ny / len
+                nrm[ri][si][2] = nz / len
+            }
+        }
+        for (ri in 0 until rings.lastIndex) {
+            val sh0 = rings[ri].third[2]
+            val sh1 = rings[ri + 1].third[2]
+            val v0 = ri.toFloat() / rings.lastIndex
+            val v1 = (ri + 1).toFloat() / rings.lastIndex
+            for (si in 0 until segs) {
+                val u0 = si.toFloat() / segs
+                val u1 = (si + 1).toFloat() / segs
+                val p00 = pos[ri][si]; val n00 = nrm[ri][si]
+                val p10 = pos[ri + 1][si]; val n10 = nrm[ri + 1][si]
+                val p11 = pos[ri + 1][si + 1]; val n11 = nrm[ri + 1][si + 1]
+                val p01 = pos[ri][si + 1]; val n01 = nrm[ri][si + 1]
+                // Outer surface
+                vert(p00[0], p00[1], p00[2], n00[0], n00[1], n00[2], MAT_FABRIC, sh0, 0f, u0, v0)
+                vert(p10[0], p10[1], p10[2], n10[0], n10[1], n10[2], MAT_FABRIC, sh1, 0f, u0, v1)
+                vert(p11[0], p11[1], p11[2], n11[0], n11[1], n11[2], MAT_FABRIC, sh1, 0f, u1, v1)
+                vert(p00[0], p00[1], p00[2], n00[0], n00[1], n00[2], MAT_FABRIC, sh0, 0f, u0, v0)
+                vert(p11[0], p11[1], p11[2], n11[0], n11[1], n11[2], MAT_FABRIC, sh1, 0f, u1, v1)
+                vert(p01[0], p01[1], p01[2], n01[0], n01[1], n01[2], MAT_FABRIC, sh0, 0f, u1, v0)
+            }
+        }
+        // Soft curved crown cap closing the top of the hood cleanly
+        val topIdx = rings.lastIndex
+        for (si in 0 until segs) {
+            val a = pos[topIdx][si]; val b = pos[topIdx][si + 1]
+            vert(0f, 0.312f, -0.022f, 0f, 1f, 0f, MAT_FABRIC, 0.96f, 0f, 0.5f, 1f)
+            vert(a[0], a[1], a[2], 0f, 0.85f, -0.25f, MAT_FABRIC, 0.90f, 0f, 0.2f, 0.9f)
+            vert(b[0], b[1], b[2], 0f, 0.85f, -0.25f, MAT_FABRIC, 0.90f, 0f, 0.8f, 0.9f)
+        }
+        // Soft draped point/fold at the back of the hood for unmistakable mysterious silhouette
+        tubeAlong(
+            points = arrayOf(
+                floatArrayOf(0f, 0.26f, -0.115f),
+                floatArrayOf(0f, 0.19f, -0.165f),
+                floatArrayOf(0f, 0.09f, -0.160f),
+                floatArrayOf(0f, 0.01f, -0.130f)
+            ),
+            radiiX = floatArrayOf(0.068f, 0.056f, 0.062f, 0.088f),
+            radiiY = floatArrayOf(0.036f, 0.038f, 0.032f, 0.022f),
+            segs = 10,
+            rMat = MAT_FABRIC,
+            shades = floatArrayOf(0.95f, 0.88f, 0.78f, 0.70f)
+        )
     }.build()
 }

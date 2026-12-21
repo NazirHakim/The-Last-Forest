@@ -13,21 +13,36 @@ import com.example.game.model.TimeOfDayMode
 import com.example.game.model.WeatherMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 sealed interface ShopPurchaseResult {
     data object EquippedExisting : ShopPurchaseResult
-    data class PurchasedAndEquipped(val cost: Int, val remainingPoints: Int) : ShopPurchaseResult
-    data class InsufficientPoints(val neededMore: Int) : ShopPurchaseResult
+    data class PurchasedAndEquipped(val cost: Int, val remainingCoins: Int) : ShopPurchaseResult
+    data class InsufficientCoins(val neededMore: Int) : ShopPurchaseResult
 }
 
 class GameRepository(private val dao: LastForestDao) {
+
+    private val purchaseMutex = Mutex()
 
     val profileFlow: Flow<PlayerProfileEntity> = dao.observeProfile().map { it ?: PlayerProfileEntity() }
     val historyFlow: Flow<List<RunHistoryEntity>> = dao.observeRunHistory()
 
     suspend fun ensureProfileExists(): PlayerProfileEntity {
         val existing = dao.getProfileOnce()
-        if (existing != null) return existing
+        if (existing != null) {
+            // Preserve legacy player progress: fold any pre-coins-only forestPoints balance into totalCoins
+            if (existing.forestPoints > 0) {
+                val migrated = existing.copy(
+                    totalCoins = existing.totalCoins + existing.forestPoints,
+                    forestPoints = 0
+                )
+                dao.upsertProfile(migrated)
+                return migrated
+            }
+            return existing
+        }
         val created = PlayerProfileEntity()
         dao.upsertProfile(created)
         return created
@@ -72,7 +87,7 @@ class GameRepository(private val dao: LastForestDao) {
         return parsed
     }
 
-    suspend fun purchaseOrSelectTheme(theme: GameTheme): ShopPurchaseResult {
+    suspend fun purchaseOrSelectTheme(theme: GameTheme): ShopPurchaseResult = purchaseMutex.withLock {
         val current = ensureProfileExists()
         val unlocked = unlockedThemeIds(current).toMutableSet()
         if (unlocked.contains(theme.id) || theme.unlockPointsCost <= 0) {
@@ -83,27 +98,28 @@ class GameRepository(private val dao: LastForestDao) {
                     unlockedThemesCsv = unlocked.joinToString(",")
                 )
             )
-            return ShopPurchaseResult.EquippedExisting
+            return@withLock ShopPurchaseResult.EquippedExisting
         }
-        if (current.forestPoints < theme.unlockPointsCost) {
-            return ShopPurchaseResult.InsufficientPoints(theme.unlockPointsCost - current.forestPoints)
+        val cost = theme.unlockPointsCost
+        if (current.totalCoins < cost) {
+            return@withLock ShopPurchaseResult.InsufficientCoins(cost - current.totalCoins)
         }
-        val remaining = current.forestPoints - theme.unlockPointsCost
+        val remaining = current.totalCoins - cost
         unlocked.add(theme.id)
         val updatedCsv = unlocked.joinToString(",")
         val unlockedAchievements = checkThemeCollectorAchievement(current, unlocked.size)
         dao.upsertProfile(
             current.copy(
-                forestPoints = remaining,
+                totalCoins = remaining,
                 selectedThemeId = theme.id,
                 unlockedThemesCsv = updatedCsv,
                 unlockedAchievementsCsv = unlockedAchievements
             )
         )
-        return ShopPurchaseResult.PurchasedAndEquipped(theme.unlockPointsCost, remaining)
+        ShopPurchaseResult.PurchasedAndEquipped(cost, remaining)
     }
 
-    suspend fun purchaseOrSelectCosmetic(cosmetic: CharacterCosmetic): ShopPurchaseResult {
+    suspend fun purchaseOrSelectCosmetic(cosmetic: CharacterCosmetic): ShopPurchaseResult = purchaseMutex.withLock {
         val current = ensureProfileExists()
         val unlocked = unlockedCosmeticIds(current).toMutableSet()
         if (unlocked.contains(cosmetic.id) || cosmetic.unlockPointsCost <= 0) {
@@ -114,24 +130,25 @@ class GameRepository(private val dao: LastForestDao) {
                     unlockedCosmeticsCsv = unlocked.joinToString(",")
                 )
             )
-            return ShopPurchaseResult.EquippedExisting
+            return@withLock ShopPurchaseResult.EquippedExisting
         }
-        if (current.forestPoints < cosmetic.unlockPointsCost) {
-            return ShopPurchaseResult.InsufficientPoints(cosmetic.unlockPointsCost - current.forestPoints)
+        val cost = cosmetic.unlockPointsCost
+        if (current.totalCoins < cost) {
+            return@withLock ShopPurchaseResult.InsufficientCoins(cost - current.totalCoins)
         }
-        val remaining = current.forestPoints - cosmetic.unlockPointsCost
+        val remaining = current.totalCoins - cost
         unlocked.add(cosmetic.id)
         dao.upsertProfile(
             current.copy(
-                forestPoints = remaining,
+                totalCoins = remaining,
                 selectedCosmeticId = cosmetic.id,
                 unlockedCosmeticsCsv = unlocked.joinToString(",")
             )
         )
-        return ShopPurchaseResult.PurchasedAndEquipped(cosmetic.unlockPointsCost, remaining)
+        ShopPurchaseResult.PurchasedAndEquipped(cost, remaining)
     }
 
-    suspend fun purchaseOrSelectEffect(effect: RunnerEffect): ShopPurchaseResult {
+    suspend fun purchaseOrSelectEffect(effect: RunnerEffect): ShopPurchaseResult = purchaseMutex.withLock {
         val current = ensureProfileExists()
         val unlocked = unlockedEffectIds(current).toMutableSet()
         if (unlocked.contains(effect.id) || effect.unlockPointsCost <= 0) {
@@ -142,21 +159,22 @@ class GameRepository(private val dao: LastForestDao) {
                     unlockedEffectsCsv = unlocked.joinToString(",")
                 )
             )
-            return ShopPurchaseResult.EquippedExisting
+            return@withLock ShopPurchaseResult.EquippedExisting
         }
-        if (current.forestPoints < effect.unlockPointsCost) {
-            return ShopPurchaseResult.InsufficientPoints(effect.unlockPointsCost - current.forestPoints)
+        val cost = effect.unlockPointsCost
+        if (current.totalCoins < cost) {
+            return@withLock ShopPurchaseResult.InsufficientCoins(cost - current.totalCoins)
         }
-        val remaining = current.forestPoints - effect.unlockPointsCost
+        val remaining = current.totalCoins - cost
         unlocked.add(effect.id)
         dao.upsertProfile(
             current.copy(
-                forestPoints = remaining,
+                totalCoins = remaining,
                 selectedEffectId = effect.id,
                 unlockedEffectsCsv = unlocked.joinToString(",")
             )
         )
-        return ShopPurchaseResult.PurchasedAndEquipped(effect.unlockPointsCost, remaining)
+        ShopPurchaseResult.PurchasedAndEquipped(cost, remaining)
     }
 
     suspend fun updateControlMode(mode: ControlMode) {
@@ -232,7 +250,6 @@ class GameRepository(private val dao: LastForestDao) {
         val isNewRecord = cleanScore > previousBest
         val newPersonalBest = maxOf(previousBest, cleanScore)
         val newTotalTrees = current.totalTreesPassed + cleanScore
-        val newForestPoints = current.forestPoints + cleanScore + cleanCoins
         val newTotalCoins = current.totalCoins + cleanCoins
         val newTotalGames = current.totalGamesPlayed + 1
         val newLongestSurvival = maxOf(current.longestSurvivalMs, survivalDurationMs)
@@ -262,7 +279,6 @@ class GameRepository(private val dao: LastForestDao) {
             personalBest = newPersonalBest,
             totalGamesPlayed = newTotalGames,
             totalTreesPassed = newTotalTrees,
-            forestPoints = newForestPoints,
             totalCoins = newTotalCoins,
             longestSurvivalMs = newLongestSurvival,
             totalTimePlayedMs = newTotalTime,
@@ -291,8 +307,8 @@ class GameRepository(private val dao: LastForestDao) {
             isNewRecord = isNewRecord,
             survivalMs = survivalDurationMs,
             themeUsed = themeUsed,
-            forestPointsEarned = cleanScore + cleanCoins,
-            totalForestPoints = newForestPoints,
+            forestPointsEarned = cleanCoins,
+            totalForestPoints = newTotalCoins,
             coinsEarned = cleanCoins,
             totalCoins = newTotalCoins,
             distanceMeters = distanceMeters.coerceAtLeast(0),

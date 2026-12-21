@@ -53,10 +53,16 @@ class ForestGLRenderer(
     @Volatile var timeOfDayMode: TimeOfDayMode = TimeOfDayMode.AUTO
     @Volatile var graphicsQuality: GraphicsQuality = GraphicsQuality.AUTO
     @Volatile var isGameplayActive: Boolean = false
+    @Volatile var isSimulationPaused: Boolean = false
+    @Volatile var isShowroomMode: Boolean = false
+    @Volatile var showroomYawDeg: Float = 180f
+    @Volatile var previewCosmetic: CharacterCosmetic? = null
     @Volatile var onFrameTick: (() -> Unit)? = null
     @Volatile var diagnosticMessage: String? = null
         private set
     @Volatile var renderedFrames: Long = 0L
+        private set
+    @Volatile var loadedCharacterAssets: Set<String> = emptySet()
         private set
 
     fun reportSurfaceDiagnostic(message: String) {
@@ -68,6 +74,7 @@ class ForestGLRenderer(
     private val shader = ShaderProgram()
     private lateinit var textures: PbrTextureSet
     private var isRendererReady = false
+    private var lastAppliedQuality: GraphicsQuality? = null
 
     private lateinit var screenSkyQuad: GpuMesh
     private lateinit var unitQuad: GpuMesh
@@ -84,21 +91,31 @@ class ForestGLRenderer(
     private lateinit var twinBotanical: BotanicalTreeGpu
     private lateinit var deadwoodBotanical: BotanicalTreeGpu
 
-    // Real CC0 rigged human character loaded from app/src/main/assets/models/explorer_male.glb
+    // Verified CC0 rigged human characters loaded from app/src/main/assets/models/
+    private val characterModels = LinkedHashMap<String, LoadedRiggedGltf>()
     private var riggedWandererGlb: LoadedRiggedGltf? = null
     private var glbAssetError: String? = null
     private var loggedGlbFallback = false
     private val boneWorldMatrix = FloatArray(16)
     private val glbBodyTintScratch = floatArrayOf(1f, 1f, 1f)
+    private val hoodColorScratch = floatArrayOf(0.15f, 0.17f, 0.19f)
     private var lastFrameDt = 0.016f
     private var locomotionClock = 0f
     private var deathAnimClock = 0f
     private var jumpAnimClock = 0f
     private var landAnimClock = 0f
+    private var showroomIdleClock = 0f
     private var smoothTurnBank = 0f
     private var smoothTurnYaw = 0f
     private var smoothStrideRate = 1.0f
     private var smoothFallbackPose: RunnerPoseAngles? = null
+    private var frozenNightFactor = 0.88f
+    private var frozenWetness = 0.25f
+    private var frozenSnow = 0f
+    private var frozenCamX = 0f
+    private var frozenCamY = 1.98f
+    private var frozenSnap: PlayerRenderSnapshot = PlayerRenderSnapshot()
+    private var hasFrozenSnap = false
 
     private val viewMatrix = FloatArray(16)
     private val projMatrix = FloatArray(16)
@@ -205,24 +222,48 @@ class ForestGLRenderer(
         twinBotanical = MeshFactory.buildTwinTrunkBotanicalTree().apply { uploadToGpu() }
         deadwoodBotanical = MeshFactory.buildDeadwoodBotanicalTree().apply { uploadToGpu() }
 
-        riggedWandererGlb?.release()
-        val loadResult = GltfAssetLoader.tryLoadRiggedCharacter(appContext, "explorer_male.glb", textures)
-        riggedWandererGlb = loadResult.character
-        glbAssetError = loadResult.error
+        characterModels.values.forEach { it.release() }
+        characterModels.clear()
+        riggedWandererGlb = null
+        glbAssetError = null
         loggedGlbFallback = false
-        if (loadResult.error != null) {
-            Log.e("ForestGLRenderer", "Failed to load default character explorer_male.glb: ${loadResult.error}")
-            reportSurfaceDiagnostic(loadResult.error)
-        } else {
-            val loaded = loadResult.character
-            Log.i(
-                "ForestGLRenderer",
-                "Default rigged character ready: ${loaded?.assetName}, joints=${loaded?.jointCount}, clips=${loaded?.clipNames}"
-            )
+
+        val distinctAssets = CharacterCosmetic.entries.map { it.modelAssetFile }.distinct()
+        for (assetFile in distinctAssets) {
+            val result = GltfAssetLoader.tryLoadRiggedCharacter(appContext, assetFile, textures)
+            if (result.character != null) {
+                characterModels[assetFile] = result.character
+                Log.i(
+                    "ForestGLRenderer",
+                    "Rigged character ready: $assetFile, joints=${result.character.jointCount}, clips=${result.character.clipNames}"
+                )
+            } else {
+                val err = result.error ?: "unknown error loading $assetFile"
+                Log.e("ForestGLRenderer", "Failed to load character $assetFile: $err")
+                if (assetFile == "explorer_male.glb") {
+                    glbAssetError = err
+                    reportSurfaceDiagnostic(err)
+                }
+            }
         }
+        riggedWandererGlb = characterModels["explorer_male.glb"] ?: characterModels.values.firstOrNull()
+        loadedCharacterAssets = characterModels.keys.toSet()
+
+        lastAppliedQuality = null
+        applyGraphicsQualityIfNeeded(graphicsQuality)
 
         isRendererReady = shader.programId != 0
         lastFrameNanos = System.nanoTime()
+    }
+
+    private fun applyGraphicsQualityIfNeeded(quality: GraphicsQuality) {
+        if (lastAppliedQuality == quality || !::textures.isInitialized) return
+        lastAppliedQuality = quality
+        PbrTextureFactory.applyQualityFiltering(
+            tex = textures,
+            highQuality = quality.highQualityFiltering,
+            mediumQuality = quality == GraphicsQuality.MEDIUM
+        )
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -236,44 +277,64 @@ class ForestGLRenderer(
         val now = System.nanoTime()
         val rawDt = ((now - lastFrameNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
         lastFrameNanos = now
-        lastFrameDt = rawDt
-        animTime += rawDt
 
-        if (graphicsQuality == GraphicsQuality.AUTO) {
-            if (rawDt > 0.024f) {
-                slowFrameStreak++
-                if (slowFrameStreak > 12) {
-                    autoQualityScale = (autoQualityScale - 0.1f).coerceAtLeast(0.45f)
+        val quality = graphicsQuality
+        applyGraphicsQualityIfNeeded(quality)
+
+        if (!isRendererReady) return
+
+        // Dedicated 3D Character Showroom (no gameplay simulation, obstacles, coins, or score!)
+        if (isShowroomMode) {
+            showroomIdleClock += rawDt
+            animTime += rawDt * 0.45f
+            renderShowroomScene(rawDt)
+            renderedFrames++
+            return
+        }
+
+        val frozen = isSimulationPaused && hasFrozenSnap
+        val simDt = if (frozen) 0f else rawDt
+        lastFrameDt = simDt
+        if (!frozen) {
+            animTime += simDt
+            if (quality == GraphicsQuality.AUTO) {
+                if (rawDt > 0.024f) {
+                    slowFrameStreak++
+                    if (slowFrameStreak > 12) {
+                        autoQualityScale = (autoQualityScale - 0.1f).coerceAtLeast(0.45f)
+                        slowFrameStreak = 0
+                    }
+                } else {
                     slowFrameStreak = 0
+                    autoQualityScale = (autoQualityScale + 0.02f).coerceAtMost(0.95f)
                 }
+                engine.particleDensity = autoQualityScale
             } else {
-                slowFrameStreak = 0
-                autoQualityScale = (autoQualityScale + 0.02f).coerceAtMost(0.95f)
+                engine.particleDensity = quality.particleScale
             }
-            engine.particleDensity = autoQualityScale
-        } else {
-            engine.particleDensity = graphicsQuality.particleScale
+
+            onFrameTick?.invoke()
+            if (isGameplayActive) {
+                engine.stepGameplay(simDt)
+            } else {
+                engine.stepAmbient(simDt)
+            }
         }
 
-        onFrameTick?.invoke()
-        if (isGameplayActive) {
-            engine.stepGameplay(rawDt)
-        } else {
-            engine.stepAmbient(rawDt)
+        val snap = if (frozen) frozenSnap else engine.snapshot().also {
+            frozenSnap = it
+            hasFrozenSnap = true
         }
-
-        val snap = engine.snapshot()
         val theme = activeTheme
         val weather = weatherMode
         val tod = timeOfDayMode
         val cosmetic = activeCosmetic
-        val effect = activeEffect
-        val effectiveWetness = maxOf(theme.wetRoadFactor, weather.wetnessBoost)
-        val effectiveSnow = if (theme.sceneryKit == SceneryKit.SNOW_ALPINE) {
+        val effectiveWetness = if (frozen) frozenWetness else maxOf(theme.wetRoadFactor, weather.wetnessBoost).also { frozenWetness = it }
+        val effectiveSnow = if (frozen) frozenSnow else (if (theme.sceneryKit == SceneryKit.SNOW_ALPINE) {
             maxOf(weather.snowAmount, 0.45f)
         } else {
             weather.snowAmount
-        }
+        }).also { frozenSnow = it }
 
         // Independent Day/Night factor (0 = daylight, 1 = full night)
         val autoNight = when (theme.renderStyle.shaderStyleId) {
@@ -281,14 +342,16 @@ class ForestGLRenderer(
             6 -> 0.55f
             else -> 0.0f
         }
-        val nightFactor = when (tod) {
+        val nightFactor = if (frozen) frozenNightFactor else when (tod) {
             TimeOfDayMode.AUTO -> autoNight
             TimeOfDayMode.DAY -> 0.0f
             TimeOfDayMode.NIGHT -> 1.0f
-        }
+        }.also { frozenNightFactor = it }
 
-        val targetDiff = if (isGameplayActive) snap.difficultyLevel else 0.18f
-        smoothDifficulty += (targetDiff - smoothDifficulty) * (1f - exp(-2.2f * rawDt))
+        if (!frozen) {
+            val targetDiff = if (isGameplayActive) snap.difficultyLevel else 0.18f
+            smoothDifficulty += (targetDiff - smoothDifficulty) * (1f - exp(-2.2f * simDt))
+        }
 
         val baseFog = hexToRgb(theme.fogColor)
         val fogDarkScale = (1.0f - smoothDifficulty * 0.14f) * (1.0f - weather.skyDarken * 0.48f)
@@ -310,7 +373,7 @@ class ForestGLRenderer(
                 fogScratch[2] = baseFog[2] * (1.0f - smoothDifficulty * 0.06f)
             }
         }
-        // Apply independent Day / Night atmospheric shift cleanly on top of weather
+        // Apply independent Day / Night atmospheric shift cleanly on top of weather (calm muted blue-green bedtime mood)
         when (tod) {
             TimeOfDayMode.DAY -> {
                 val r = if (weather == WeatherMode.SNOW) 0.46f else 0.58f
@@ -321,32 +384,40 @@ class ForestGLRenderer(
                 fogScratch[2] = (fogScratch[2] * 0.55f + b * 0.45f).coerceIn(0.28f, 0.80f)
             }
             TimeOfDayMode.NIGHT -> {
-                fogScratch[0] = (fogScratch[0] * 0.34f + 0.06f).coerceIn(0.06f, 0.24f)
-                fogScratch[1] = (fogScratch[1] * 0.38f + 0.09f).coerceIn(0.09f, 0.30f)
-                fogScratch[2] = (fogScratch[2] * 0.48f + 0.14f).coerceIn(0.14f, 0.40f)
+                fogScratch[0] = (fogScratch[0] * 0.28f + 0.055f).coerceIn(0.055f, 0.16f)
+                fogScratch[1] = (fogScratch[1] * 0.36f + 0.095f).coerceIn(0.095f, 0.23f)
+                fogScratch[2] = (fogScratch[2] * 0.48f + 0.145f).coerceIn(0.145f, 0.32f)
             }
             TimeOfDayMode.AUTO -> Unit
         }
         val fogRgb = fogScratch
         GLES20.glClearColor(fogRgb[0], fogRgb[1], fogRgb[2], 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        if (!isRendererReady) return
 
-        val camLerp = 1f - exp(-11.0f * rawDt)
-        val targetCamX = toWorldX(snap.x) * 0.62f
-        smoothCamX += (targetCamX - smoothCamX) * camLerp
+        val camX: Float
+        val camY: Float
+        if (frozen) {
+            camX = frozenCamX
+            camY = frozenCamY
+        } else {
+            val camLerp = 1f - exp(-11.0f * simDt)
+            val targetCamX = toWorldX(snap.x) * 0.62f
+            smoothCamX += (targetCamX - smoothCamX) * camLerp
 
-        val speedRatio = ((snap.forwardSpeed - 12.8f) / 15.7f).coerceIn(0f, 1f)
-        val speedShakeX = if (isGameplayActive && !snap.isDying) sin(animTime * 27f) * speedRatio * 0.015f else 0f
-        val speedShakeY = if (isGameplayActive && !snap.isDying) cos(animTime * 34f) * speedRatio * 0.012f else 0f
-        val impactShake = if (snap.isDying) sin(animTime * 58f) * (1f - snap.deathProgress) * 0.22f else 0f
+            val speedRatio = ((snap.forwardSpeed - 12.8f) / 15.7f).coerceIn(0f, 1f)
+            val speedShakeX = if (isGameplayActive && !snap.isDying) sin(animTime * 27f) * speedRatio * 0.015f else 0f
+            val speedShakeY = if (isGameplayActive && !snap.isDying) cos(animTime * 34f) * speedRatio * 0.012f else 0f
+            val impactShake = if (snap.isDying) sin(animTime * 58f) * (1f - snap.deathProgress) * 0.22f else 0f
 
-        val slideCamOffset = if (snap.isSliding) -0.18f else 0f
-        val targetCamY = 1.98f + snap.y * 0.42f + slideCamOffset + abs(sin(snap.runCycle)) * 0.016f
-        smoothCamY += (targetCamY - smoothCamY) * camLerp
+            val slideCamOffset = if (snap.isSliding) -0.18f else 0f
+            val targetCamY = 1.98f + snap.y * 0.42f + slideCamOffset + abs(sin(snap.runCycle)) * 0.016f
+            smoothCamY += (targetCamY - smoothCamY) * camLerp
 
-        val camX = smoothCamX + speedShakeX + impactShake
-        val camY = smoothCamY + speedShakeY
+            camX = smoothCamX + speedShakeX + impactShake
+            camY = smoothCamY + speedShakeY
+            frozenCamX = camX
+            frozenCamY = camY
+        }
         val camZ = -4.22f
 
         Matrix.setLookAtM(
@@ -421,27 +492,26 @@ class ForestGLRenderer(
         GLES20.glDepthMask(true)
 
         // 2. World-locked seamless road segments (±95m embankments — ZERO blue side gaps!)
-        renderWorldLockedRoadAndScenery(theme, effectiveWetness)
+        renderWorldLockedRoadAndScenery(theme, effectiveWetness, quality)
 
-        // 3. Soft contact shadows for runner, obstacles, and coins
-        if (graphicsQuality != GraphicsQuality.LOW) {
+        // 3. Soft environmental contact shadows for obstacles & trees (no oval beneath runner)
+        if (quality.shadowsEnabled) {
             GLES20.glDepthMask(false)
-            renderShadows(snap, cosmetic, effect)
+            renderShadows()
             GLES20.glDepthMask(true)
         }
 
         // 4. Playable obstacles (FULL_TRUNK/bollards, LOW_LOG, HIGH_BRANCH) + botanical trees & ferns
-        renderObstacles(theme, effectiveWetness)
+        renderObstacles(theme, effectiveWetness, quality)
 
         // 5. Spinning metallic gold embossed coins
         renderCoins(theme)
 
-        // 6. Sculpted human adventure runner (layered hair, neck, ears, draped hood, ergonomic pack, fingers, lofted sneakers)
-        renderYoungHoodedRunner(snap, cosmetic)
+        // 6. Selected rigged 3D character with optional draped hood, scarf & shoulder crest (no backpack)
+        renderYoungHoodedRunner(snap, cosmetic, isFrozen = frozen)
 
-        // 7. Runner effects, golden coin pickup bursts & weather particles
+        // 7. Golden coin pickup bursts & calm weather particles (no cosmetic orbit effects)
         GLES20.glDepthMask(false)
-        renderRunnerEffects(snap, cosmetic, effect)
         renderCoinBursts()
         renderParticles(theme, weather, nightFactor)
         GLES20.glDepthMask(true)
@@ -453,6 +523,186 @@ class ForestGLRenderer(
             }
         }
         renderedFrames++
+    }
+
+    /**
+     * Dedicated 3D Character Showroom clearing: moonlit misty forest background, mossy plinth,
+     * framing pine silhouettes, soft contact shadow, 360-degree user rotation, gentle idle breathing.
+     * ZERO gameplay simulation, road, obstacles, coins, or score run behind it.
+     */
+    private fun renderShowroomScene(dt: Float) {
+        val cosmetic = previewCosmetic ?: activeCosmetic
+        val fogR = 0.08f
+        val fogG = 0.14f
+        val fogB = 0.17f
+        fogScratch[0] = fogR; fogScratch[1] = fogG; fogScratch[2] = fogB
+        skyTopScratch[0] = 0.04f; skyTopScratch[1] = 0.08f; skyTopScratch[2] = 0.16f
+        skyBotScratch[0] = 0.11f; skyBotScratch[1] = 0.21f; skyBotScratch[2] = 0.25f
+        celestialScratch[0] = 0.78f; celestialScratch[1] = 0.87f; celestialScratch[2] = 0.96f
+        lightDirScratch[0] = -0.38f; lightDirScratch[1] = 0.68f; lightDirScratch[2] = -0.62f
+        sunScratch[0] = 0.86f; sunScratch[1] = 0.91f; sunScratch[2] = 0.98f
+
+        GLES20.glClearColor(fogR, fogG, fogB, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+        val camX = 0f
+        val camY = 1.24f
+        val camZ = -3.45f
+        Matrix.setLookAtM(
+            viewMatrix, 0,
+            camX, camY, camZ,
+            0f, 0.90f, 0f,
+            0f, 1f, 0f
+        )
+        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+
+        shader.use()
+        bindPbrTextures(textures.whiteDefault, textures.flatNormalDefault)
+        GLES20.glUniform3fv(shader.uLightDir, 1, lightDirScratch, 0)
+        GLES20.glUniform3f(shader.uCamPos, camX, camY, camZ)
+        GLES20.glUniform3fv(shader.uSunColor, 1, sunScratch, 0)
+        GLES20.glUniform3fv(shader.uFogColor, 1, fogScratch, 0)
+        GLES20.glUniform1f(shader.uFogDensity, 0.032f)
+        GLES20.glUniform1f(shader.uTime, animTime)
+        GLES20.glUniform1f(shader.uAspect, viewportAspect)
+        GLES20.glUniform1f(shader.uProgressLevel, 0.2f)
+        GLES20.glUniform1i(shader.uStyleMode, 0)
+        GLES20.glUniform1f(shader.uAlpha, 1f)
+        GLES20.glUniform1f(shader.uMetallic, 0.04f)
+        GLES20.glUniform1f(shader.uRoughnessScale, 0.85f)
+        GLES20.glUniform1f(shader.uWetness, 0.08f)
+        GLES20.glUniform1f(shader.uSnowAmount, 0f)
+        GLES20.glUniform1f(shader.uWindStrength, 0.22f)
+        GLES20.glUniform1f(shader.uNightFactor, 0.92f)
+
+        // 1. Calm moonlit forest sky dome + distant ridges
+        GLES20.glDepthMask(false)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glUniform1i(shader.uMode, 6)
+        GLES20.glUniform3fv(shader.uPrimaryColor, 1, skyBotScratch, 0)
+        GLES20.glUniform3fv(shader.uSecondaryColor, 1, skyTopScratch, 0)
+        GLES20.glUniform2f(shader.uCelestialPos, 0.72f, 0.76f)
+        GLES20.glUniform3fv(shader.uCelestialColor, 1, celestialScratch, 0)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.setIdentityM(mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(shader.uMVPMatrix, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(shader.uModelMatrix, 1, false, modelMatrix, 0)
+        screenSkyQuad.draw(shader)
+
+        GLES20.glUniform1i(shader.uMode, 2)
+        GLES20.glUniform3fv(shader.uPrimaryColor, 1, fogScratch, 0)
+        GLES20.glUniform3fv(shader.uSecondaryColor, 1, skyBotScratch, 0)
+        GLES20.glUniform1f(shader.uAlpha, 0.92f)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 0f, -0.4f, 34f)
+        Matrix.scaleM(modelMatrix, 0, 0.65f, 0.95f, 1f)
+        drawWithModel(horizonRidge)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthMask(true)
+
+        // 2. Mossy forest clearing floor & subtle circular spotlight wash
+        GLES20.glUniform1i(shader.uMode, 0)
+        bindPbrTextures(textures.groundAlbedo, textures.groundNormalRough)
+        GLES20.glUniform3f(shader.uPrimaryColor, 0.14f, 0.22f, 0.18f)
+        GLES20.glUniform3f(shader.uSecondaryColor, 0.09f, 0.14f, 0.12f)
+        GLES20.glUniform3f(shader.uRimColor, 0.48f, 0.78f, 0.68f)
+        GLES20.glUniform1f(shader.uRoughnessScale, 0.94f)
+        GLES20.glUniform1f(shader.uAlpha, 1f)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 0f, 0f, 4f)
+        Matrix.scaleM(modelMatrix, 0, 26f, 1f, 26f)
+        drawWithModel(unitQuad)
+
+        // Flanking pine silhouettes framing the clearing
+        val barkCol = floatArrayOf(0.18f, 0.15f, 0.13f)
+        val canopyCol = floatArrayOf(0.10f, 0.22f, 0.16f)
+        val treePositions = arrayOf(
+            floatArrayOf(-3.4f, 6.2f, 1.05f),
+            floatArrayOf(3.6f, 6.8f, 1.12f),
+            floatArrayOf(-5.6f, 10.5f, 1.32f),
+            floatArrayOf(5.8f, 11.2f, 1.26f),
+            floatArrayOf(-1.6f, 14.0f, 1.35f),
+            floatArrayOf(1.9f, 13.5f, 1.22f)
+        )
+        GLES20.glUniform1i(shader.uMode, 0)
+        bindPbrTextures(textures.barkAlbedo, textures.barkNormalRough)
+        GLES20.glUniform3fv(shader.uPrimaryColor, 1, barkCol, 0)
+        for (tp in treePositions) {
+            setTreeTransform(tp[0], tp[1], tp[0] * 35f, tp[1] * 0.4f, tp[2], tp[2])
+            drawWithModel(pineBotanical.barkMesh)
+        }
+        GLES20.glUniform1i(shader.uMode, 7)
+        bindPbrTextures(textures.foliageAlbedo, textures.foliageNormalRough)
+        GLES20.glUniform3fv(shader.uSecondaryColor, 1, canopyCol, 0)
+        for (tp in treePositions) {
+            setTreeTransform(tp[0], tp[1], tp[0] * 35f, tp[1] * 0.4f, tp[2], tp[2])
+            drawWithModel(pineBotanical.canopyMesh)
+        }
+
+        // Soft ambient moonlight glow ring on the clearing floor (no harsh dark shadow disc)
+        GLES20.glDepthMask(false)
+        GLES20.glUniform1i(shader.uMode, 4)
+        GLES20.glUniform3fv(shader.uPrimaryColor, 1, hexToRgb(cosmetic.lanternHex), 0)
+        GLES20.glUniform1f(shader.uAlpha, 0.16f)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 0f, 0.015f, 0f)
+        Matrix.scaleM(modelMatrix, 0, 1.85f, 1f, 1.85f)
+        drawWithModel(unitQuad)
+        GLES20.glDepthMask(true)
+
+        // 3. Draw centered 360-degree rotatable character with calm idle breathing
+        val glbChar = characterModels[cosmetic.modelAssetFile] ?: riggedWandererGlb
+        val hoodieRgb = hexToRgb(cosmetic.cloakHex)
+        val packRgb = hexToRgb(cosmetic.scarfHex)
+        val rimRgb = hexToRgb(cosmetic.lanternHex)
+        if (glbChar != null) {
+            val idleClip = glbChar.resolveClip("idle")
+            glbChar.updatePose(
+                clipName = idleClip,
+                clipTimeSec = showroomIdleClock,
+                loop = true,
+                dt = dt,
+                crossfadeSec = 0.20f,
+                isGroundedClip = true,
+                headStabilize = 0.25f
+            )
+            val charScale = glbChar.normalizedScaleForHeight(cosmetic.targetHeightMeters)
+            Matrix.setIdentityM(runnerBaseMatrix, 0)
+            val groundedY = glbChar.groundedOffsetY * charScale
+            Matrix.translateM(runnerBaseMatrix, 0, 0f, groundedY, 0f)
+            Matrix.rotateM(runnerBaseMatrix, 0, showroomYawDeg, 0f, 1f, 0f)
+            Matrix.scaleM(runnerBaseMatrix, 0, charScale, charScale, charScale)
+
+            val tintWeight = if (cosmetic == CharacterCosmetic.FOREST_EXPLORER) 0.0f else 0.14f
+            glbBodyTintScratch[0] = 1f + (hoodieRgb[0] - 1f) * tintWeight
+            glbBodyTintScratch[1] = 1f + (hoodieRgb[1] - 1f) * tintWeight
+            glbBodyTintScratch[2] = 1f + (hoodieRgb[2] - 1f) * tintWeight
+
+            GLES20.glUniform1i(shader.uMode, 9)
+            GLES20.glUniform1f(shader.uAlpha, 1f)
+            GLES20.glUniform3fv(shader.uSecondaryColor, 1, packRgb, 0)
+            GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
+            System.arraycopy(runnerBaseMatrix, 0, modelMatrix, 0, 16)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+            GLES20.glUniformMatrix4fv(shader.uMVPMatrix, 1, false, mvpMatrix, 0)
+            GLES20.glUniformMatrix4fv(shader.uModelMatrix, 1, false, modelMatrix, 0)
+            glbChar.draw(shader, glbBodyTintScratch)
+
+            drawCharacterAttachments(
+                glbChar = glbChar,
+                cosmetic = cosmetic,
+                hoodieRgb = hoodieRgb,
+                packRgb = packRgb,
+                rimRgb = rimRgb,
+                packBobY = 0f,
+                packLagPitchDeg = 0f,
+                packSwayDeg = 0f,
+                runCycle = 0f
+            )
+        } else {
+            val idleSnap = PlayerRenderSnapshot(isIdle = true, runCycle = showroomIdleClock * 1.4f)
+            renderProceduralFallbackRunner(idleSnap, cosmetic, hoodieRgb, packRgb, rimRgb)
+        }
     }
 
     private fun bindPbrTextures(albedoTexId: Int, normalRoughTexId: Int) {
@@ -550,7 +800,11 @@ class ForestGLRenderer(
      * parked car, motorcycle, house, building, container, pillar, and tunnel rib to `seg.z`.
      * Because nothing wraps with `%`, textures and props travel smoothly without popping.
      */
-    private fun renderWorldLockedRoadAndScenery(theme: GameTheme, effectiveWetness: Float) {
+    private fun renderWorldLockedRoadAndScenery(
+        theme: GameTheme,
+        effectiveWetness: Float,
+        quality: GraphicsQuality
+    ) {
         val roadRgb = hexToRgb(theme.pathColor)
         val curbRgb = when (theme.sceneryKit) {
             SceneryKit.VILLAGE_LIFE, SceneryKit.ANCIENT_STONE -> curbVillageRgb
@@ -561,6 +815,8 @@ class ForestGLRenderer(
         val shoulderRgb = hexToRgb(theme.groundPrimaryColor)
         val shoulderSecRgb = hexToRgb(theme.groundSecondaryColor)
         val rimRgb = hexToRgb(theme.accentGlowColor)
+        val maxDist = quality.drawDistance
+        val detailTier = quality.propDetailTier
 
         // Pass A: Clean asphalt road deck
         GLES20.glUniform1i(shader.uMode, 1)
@@ -575,6 +831,7 @@ class ForestGLRenderer(
         GLES20.glUniform1f(shader.uAlpha, 1f)
 
         for (seg in engine.roadSegments) {
+            if (seg.z > maxDist + 18f) continue
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, 0f, 0f, seg.z)
             drawWithModel(roadMeshes.roadDeck)
@@ -589,6 +846,7 @@ class ForestGLRenderer(
         GLES20.glUniform1f(shader.uWetness, effectiveWetness * 0.42f)
 
         for (seg in engine.roadSegments) {
+            if (seg.z > maxDist + 18f) continue
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, 0f, 0f, seg.z)
             drawWithModel(roadMeshes.curbsAndShoulders)
@@ -603,7 +861,7 @@ class ForestGLRenderer(
             SceneryKit.INDUSTRIAL_ZONE -> false
             else -> true
         }
-        if (allowNaturalGroundProps) {
+        if (allowNaturalGroundProps && detailTier >= 1) {
             // Opaque rocks & fallen timber first (writes depth cleanly before alpha-cutout ferns)
             GLES20.glUniform1i(shader.uMode, 0)
             bindPbrTextures(textures.stoneCurbAlbedo, textures.stoneCurbNormalRough)
@@ -614,24 +872,26 @@ class ForestGLRenderer(
             GLES20.glUniform1f(shader.uRoughnessScale, 0.92f)
             GLES20.glUniform1f(shader.uWetness, effectiveWetness * 0.45f)
             for (seg in engine.roadSegments) {
-                if (seg.z > 118f) continue
+                if (seg.z > maxDist) continue
                 val sideA = if (seg.seedIndex % 2 == 0) -1f else 1f
                 preparePropTransform(sideA * 9.5f, -0.02f, seg.z + 2.8f, (seg.seedIndex * 71) % 360f, 1.05f + (seg.seedIndex % 3) * 0.22f)
                 drawWithModel(boulderMesh)
-                if (seg.seedIndex % 3 == 0) {
+                if (detailTier >= 2 && seg.seedIndex % 3 == 0) {
                     preparePropTransform(-sideA * 10.6f, -0.02f, seg.z + 15.2f, (seg.seedIndex * 113) % 360f, 1.25f)
                     drawWithModel(boulderMesh)
                 }
             }
 
-            bindPbrTextures(textures.barkAlbedo, textures.barkNormalRough)
-            GLES20.glUniform3fv(shader.uPrimaryColor, 1, mossLogRgb, 0)
-            GLES20.glUniform3fv(shader.uSecondaryColor, 1, mossCapRgb, 0)
-            for (seg in engine.roadSegments) {
-                if (seg.z > 112f || seg.seedIndex % 2 != 0) continue
-                val sideB = if (seg.seedIndex % 4 == 0) 1f else -1f
-                preparePropTransform(sideB * 10.9f, -0.02f, seg.z + 11.4f, (seg.seedIndex * 43) % 180f, 0.95f)
-                drawWithModel(fallenLogMesh)
+            if (detailTier >= 2) {
+                bindPbrTextures(textures.barkAlbedo, textures.barkNormalRough)
+                GLES20.glUniform3fv(shader.uPrimaryColor, 1, mossLogRgb, 0)
+                GLES20.glUniform3fv(shader.uSecondaryColor, 1, mossCapRgb, 0)
+                for (seg in engine.roadSegments) {
+                    if (seg.z > maxDist - 8f || seg.seedIndex % 2 != 0) continue
+                    val sideB = if (seg.seedIndex % 4 == 0) 1f else -1f
+                    preparePropTransform(sideB * 10.9f, -0.02f, seg.z + 11.4f, (seg.seedIndex * 43) % 180f, 0.95f)
+                    drawWithModel(fallenLogMesh)
+                }
             }
 
             GLES20.glUniform1i(shader.uMode, 7)
@@ -640,19 +900,21 @@ class ForestGLRenderer(
             GLES20.glUniform1f(shader.uRoughnessScale, 0.56f)
             GLES20.glUniform1f(shader.uWetness, effectiveWetness * 0.5f)
             for (seg in engine.roadSegments) {
-                if (seg.z > 120f) continue
+                if (seg.z > maxDist) continue
                 val sideA = if (seg.seedIndex % 2 == 0) -1f else 1f
                 preparePropTransform(sideA * 9.0f, 0f, seg.z + 4.5f, (seg.seedIndex * 53) % 360f, 1.22f)
                 drawWithModel(roadMeshes.fernPatch)
-                preparePropTransform(-sideA * 9.8f, 0f, seg.z + 13.5f, (seg.seedIndex * 97) % 360f, 1.15f)
-                drawWithModel(roadMeshes.fernPatch)
+                if (detailTier >= 2) {
+                    preparePropTransform(-sideA * 9.8f, 0f, seg.z + 13.5f, (seg.seedIndex * 97) % 360f, 1.15f)
+                    drawWithModel(roadMeshes.fernPatch)
+                }
             }
         }
 
         // Pass D: 3D Roadside Architecture, Guardrails, Vehicles & Streetlights anchored to seg.z
         GLES20.glUniform1f(shader.uWetness, effectiveWetness * 0.3f)
         for (seg in engine.roadSegments) {
-            if (seg.z > 132f) continue
+            if (seg.z > maxDist + 6f) continue
             renderSegmentProps(seg, theme, shoulderSecRgb, rimRgb)
         }
     }
@@ -1011,34 +1273,11 @@ class ForestGLRenderer(
         drawWithModel(lights)
     }
 
-    private fun renderShadows(
-        snap: PlayerRenderSnapshot,
-        cosmetic: CharacterCosmetic,
-        effect: RunnerEffect
-    ) {
+    private fun renderShadows() {
+        // Keep subtle environmental contact shadows for trees & obstacles only — never under the runner.
         GLES20.glUniform1i(shader.uMode, 3)
-        val shadowAlpha = (0.56f + smoothDifficulty * 0.14f) * (1.0f - snap.y * 0.25f).coerceIn(0.28f, 1f)
+        val shadowAlpha = (0.48f + smoothDifficulty * 0.12f).coerceIn(0.32f, 0.62f)
         GLES20.glUniform1f(shader.uAlpha, shadowAlpha)
-
-        val worldPlayerX = toWorldX(snap.x)
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, worldPlayerX, 0.02f, 0f)
-        val sScale = (1f - snap.y * 0.18f).coerceIn(0.55f, 1f)
-        Matrix.scaleM(modelMatrix, 0, 0.90f * sScale, 1f, (if (snap.isSliding) 1.55f else 1.15f) * sScale)
-        drawWithModel(unitQuad)
-
-        if (cosmetic.hasGuardianHalo || effect == RunnerEffect.GUARDIAN_AURA) {
-            GLES20.glUniform1i(shader.uMode, 4)
-            val auraRgb = if (effect == RunnerEffect.NONE) hexToRgb(cosmetic.lanternHex) else hexToRgb(effect.primaryHex)
-            GLES20.glUniform3fv(shader.uPrimaryColor, 1, auraRgb, 0)
-            GLES20.glUniform1f(shader.uAlpha, 0.22f)
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, worldPlayerX, 0.036f, -0.10f)
-            Matrix.scaleM(modelMatrix, 0, 1.45f, 1f, 1.65f)
-            drawWithModel(unitQuad)
-            GLES20.glUniform1i(shader.uMode, 3)
-            GLES20.glUniform1f(shader.uAlpha, shadowAlpha)
-        }
 
         for (tree in engine.trees) {
             if (!tree.active || tree.z > 82f) continue
@@ -1061,17 +1300,20 @@ class ForestGLRenderer(
         }
     }
 
-    private fun renderObstacles(theme: GameTheme, effectiveWetness: Float) {
+    private fun renderObstacles(theme: GameTheme, effectiveWetness: Float, quality: GraphicsQuality) {
         val trunkRgb = hexToRgb(theme.trunkColor)
         val foliageRgb = hexToRgb(theme.foliagePrimaryColor)
         val foliageSecRgb = hexToRgb(theme.foliageSecondaryColor)
         val rimRgb = hexToRgb(theme.accentGlowColor)
+        val maxDist = quality.drawDistance
+        val maxBorderCount = quality.outerForestCount
+        var borderDrawn = 0
 
         // 1. Playable lane obstacles: FULL_TRUNK (bollards or trees), LOW_LOG (jump!), HIGH_BRANCH (slide!)
         val beaconPrimary = if (theme.sceneryKit == SceneryKit.NEON_CITY) rimRgb else beaconDefaultRgb
 
         for (tree in engine.trees) {
-            if (!tree.active || tree.isDecorativeBorder) continue
+            if (!tree.active || tree.isDecorativeBorder || tree.z > maxDist) continue
             when (tree.obstacleType) {
                 ObstacleType.LOW_LOG -> {
                     drawTexturedProp(
@@ -1127,9 +1369,10 @@ class ForestGLRenderer(
         GLES20.glUniform1f(shader.uAlpha, 1f)
 
         for (tree in engine.trees) {
-            if (!tree.active) continue
+            if (!tree.active || tree.z > maxDist) continue
             if (!tree.isDecorativeBorder && (theme.useRoadObstacles || tree.obstacleType != ObstacleType.FULL_TRUNK)) continue
-            if (tree.isDecorativeBorder && !drawDecorativeTrees) continue
+            if (tree.isDecorativeBorder && (!drawDecorativeTrees || borderDrawn >= maxBorderCount)) continue
+            if (tree.isDecorativeBorder) borderDrawn++
             val renderX = if (tree.isDecorativeBorder) {
                 val safeMin = TreeGenerator.minBorderTrunkX(tree.variant, tree.widthScale, obstacleOuterX)
                 if (abs(tree.x) < safeMin) {
@@ -1144,11 +1387,13 @@ class ForestGLRenderer(
         bindPbrTextures(textures.foliageAlbedo, textures.foliageNormalRough)
         GLES20.glUniform1f(shader.uRoughnessScale, 0.55f)
         GLES20.glUniform1f(shader.uWetness, effectiveWetness * 0.6f)
+        borderDrawn = 0
 
         for (tree in engine.trees) {
-            if (!tree.active) continue
+            if (!tree.active || tree.z > maxDist) continue
             if (!tree.isDecorativeBorder && (theme.useRoadObstacles || tree.obstacleType != ObstacleType.FULL_TRUNK)) continue
-            if (tree.isDecorativeBorder && !drawDecorativeTrees) continue
+            if (tree.isDecorativeBorder && (!drawDecorativeTrees || borderDrawn >= maxBorderCount)) continue
+            if (tree.isDecorativeBorder) borderDrawn++
             val renderX = if (tree.isDecorativeBorder) {
                 val safeMin = TreeGenerator.minBorderTrunkX(tree.variant, tree.widthScale, obstacleOuterX)
                 if (abs(tree.x) < safeMin) {
@@ -1220,7 +1465,8 @@ class ForestGLRenderer(
 
     private fun renderYoungHoodedRunner(
         snap: PlayerRenderSnapshot,
-        cosmetic: CharacterCosmetic
+        cosmetic: CharacterCosmetic,
+        isFrozen: Boolean = false
     ) {
         GLES20.glUniform1i(shader.uMode, 5)
         GLES20.glUniform1f(shader.uAlpha, 1f)
@@ -1231,62 +1477,54 @@ class ForestGLRenderer(
         val packRgb = hexToRgb(cosmetic.scarfHex)
         val rimRgb = hexToRgb(cosmetic.lanternHex)
 
-        val rawPose = YoungRunnerKinematics.solve(
-            runCycle = snap.runCycle,
-            isDying = snap.isDying,
-            deathProgress = snap.deathProgress,
-            isJumping = snap.isJumping,
-            isSliding = snap.isSliding,
-            slideProgress = snap.slideProgress,
-            forwardSpeed = snap.forwardSpeed,
-            lateralVelocity = snap.lateralVelocity,
-            landingProgress = snap.landingProgress,
-            isIdle = snap.isIdle
-        )
-        // Smooth pose transitions for secondary motion & procedural fallback (eliminates state snapping)
-        val prevFallback = smoothFallbackPose
-        val poseBlendAlpha = (1f - exp(-15f * lastFrameDt)).coerceIn(0f, 1f)
-        val pose = if (prevFallback == null || snap.isDying) {
-            rawPose
+        val pose: RunnerPoseAngles
+        if (isFrozen && smoothFallbackPose != null) {
+            pose = smoothFallbackPose!!
         } else {
-            YoungRunnerKinematics.blend(prevFallback, rawPose, poseBlendAlpha)
+            val rawPose = YoungRunnerKinematics.solve(
+                runCycle = snap.runCycle,
+                isDying = snap.isDying,
+                deathProgress = snap.deathProgress,
+                isJumping = snap.isJumping,
+                isSliding = snap.isSliding,
+                slideProgress = snap.slideProgress,
+                forwardSpeed = snap.forwardSpeed,
+                lateralVelocity = snap.lateralVelocity,
+                landingProgress = snap.landingProgress,
+                isIdle = snap.isIdle
+            )
+            val prevFallback = smoothFallbackPose
+            val poseBlendAlpha = (1f - exp(-15f * lastFrameDt)).coerceIn(0f, 1f)
+            pose = if (prevFallback == null || snap.isDying) {
+                rawPose
+            } else {
+                YoungRunnerKinematics.blend(prevFallback, rawPose, poseBlendAlpha)
+            }
+            smoothFallbackPose = pose
+
+            val turnLerp = (1f - exp(-12f * lastFrameDt)).coerceIn(0f, 1f)
+            smoothTurnBank += (pose.torsoBankDeg.coerceIn(-12f, 12f) - smoothTurnBank) * turnLerp
+            smoothTurnYaw += (pose.torsoYawDeg.coerceIn(-10f, 10f) - smoothTurnYaw) * turnLerp
         }
-        smoothFallbackPose = pose
 
-        val turnLerp = (1f - exp(-12f * lastFrameDt)).coerceIn(0f, 1f)
-        smoothTurnBank += (pose.torsoBankDeg.coerceIn(-12f, 12f) - smoothTurnBank) * turnLerp
-        smoothTurnYaw += (pose.torsoYawDeg.coerceIn(-10f, 10f) - smoothTurnYaw) * turnLerp
-        val leanZ = smoothTurnBank
-
-        // Default player: real CC0 Quaternius rigged explorer_male.glb with 8 in-place animations
-        val glbChar = riggedWandererGlb
+        // Select the genuine CC0 rigged GLB character matching the equipped cosmetic
+        val glbChar = characterModels[cosmetic.modelAssetFile] ?: riggedWandererGlb
         if (glbChar != null) {
-            // Smoothly ramp playback speed to match ground speed without abrupt stride pops
-            val targetRate = when {
-                snap.isIdle -> 1.0f
-                snap.isSliding -> 1.15f
-                snap.forwardSpeed >= 10.5f -> (snap.forwardSpeed / 14.5f).coerceIn(0.95f, 1.52f)
-                else -> (snap.forwardSpeed / 9.2f).coerceIn(0.90f, 1.35f)
-            }
-            smoothStrideRate += (targetRate - smoothStrideRate) * (1f - exp(-8f * lastFrameDt)).coerceIn(0f, 1f)
-            locomotionClock += lastFrameDt * smoothStrideRate
-            if (snap.isDying) {
-                deathAnimClock += lastFrameDt
-            } else {
-                deathAnimClock = 0f
-            }
-            if (snap.isJumping) {
-                jumpAnimClock += lastFrameDt
-            } else {
-                jumpAnimClock = 0f
-            }
-            if (snap.landingProgress > 0.02f) {
-                landAnimClock += lastFrameDt
-            } else {
-                landAnimClock = 0f
+            if (!isFrozen) {
+                val targetRate = when {
+                    snap.isIdle -> 1.0f
+                    snap.isSliding -> 1.15f
+                    snap.forwardSpeed >= 10.5f -> (snap.forwardSpeed / 14.5f).coerceIn(0.95f, 1.52f)
+                    else -> (snap.forwardSpeed / 9.2f).coerceIn(0.90f, 1.35f)
+                }
+                smoothStrideRate += (targetRate - smoothStrideRate) * (1f - exp(-8f * lastFrameDt)).coerceIn(0f, 1f)
+                locomotionClock += lastFrameDt * smoothStrideRate
+                if (snap.isDying) deathAnimClock += lastFrameDt else deathAnimClock = 0f
+                if (snap.isJumping) jumpAnimClock += lastFrameDt else jumpAnimClock = 0f
+                if (snap.landingProgress > 0.02f) landAnimClock += lastFrameDt else landAnimClock = 0f
             }
 
-            val clipName: String
+            val role: String
             val clipTime: Float
             val clipLoop: Boolean
             val crossfade: Float
@@ -1294,7 +1532,7 @@ class ForestGLRenderer(
             val headStabilize: Float
             when {
                 snap.isDying -> {
-                    clipName = "Death01"
+                    role = "death"
                     clipTime = deathAnimClock
                     clipLoop = false
                     crossfade = 0.14f
@@ -1302,7 +1540,7 @@ class ForestGLRenderer(
                     headStabilize = 0.0f
                 }
                 snap.isIdle -> {
-                    clipName = "Idle_Loop"
+                    role = "idle"
                     clipTime = locomotionClock
                     clipLoop = true
                     crossfade = 0.22f
@@ -1310,7 +1548,7 @@ class ForestGLRenderer(
                     headStabilize = 0.22f
                 }
                 snap.isSliding -> {
-                    clipName = "Crouch_Fwd_Loop"
+                    role = "slide"
                     clipTime = locomotionClock
                     clipLoop = true
                     crossfade = 0.14f
@@ -1319,12 +1557,11 @@ class ForestGLRenderer(
                 }
                 snap.isJumping -> {
                     if (jumpAnimClock < 0.24f) {
-                        // Start past the slow crouch anticipation for immediate athletic launch
-                        clipName = "Jump_Start"
+                        role = "jump_start"
                         clipTime = 0.26f + jumpAnimClock * 1.45f
                         clipLoop = false
                     } else {
-                        clipName = "Jump_Loop"
+                        role = "jump_loop"
                         clipTime = jumpAnimClock - 0.24f
                         clipLoop = true
                     }
@@ -1333,7 +1570,7 @@ class ForestGLRenderer(
                     headStabilize = 0.30f
                 }
                 snap.landingProgress > 0.02f -> {
-                    clipName = "Jump_Land"
+                    role = "jump_land"
                     clipTime = landAnimClock * 1.8f
                     clipLoop = false
                     crossfade = 0.09f
@@ -1341,8 +1578,7 @@ class ForestGLRenderer(
                     headStabilize = 0.35f
                 }
                 snap.forwardSpeed >= 10.5f -> {
-                    // Sprint_Loop has tighter athletic bounce (0.137m vs Jog's 0.242m) and natural stride asymmetry
-                    clipName = "Sprint_Loop"
+                    role = "sprint"
                     clipTime = locomotionClock
                     clipLoop = true
                     crossfade = 0.18f
@@ -1350,7 +1586,7 @@ class ForestGLRenderer(
                     headStabilize = 0.38f
                 }
                 else -> {
-                    clipName = "Jog_Fwd_Loop"
+                    role = "jog"
                     clipTime = locomotionClock
                     clipLoop = true
                     crossfade = 0.18f
@@ -1359,28 +1595,28 @@ class ForestGLRenderer(
                 }
             }
 
-            glbChar.updatePose(
-                clipName = clipName,
-                clipTimeSec = clipTime,
-                loop = clipLoop,
-                dt = lastFrameDt,
-                crossfadeSec = crossfade,
-                isGroundedClip = isGroundedClip,
-                headStabilize = headStabilize
-            )
+            if (!isFrozen) {
+                val clipName = glbChar.resolveClip(role)
+                glbChar.updatePose(
+                    clipName = clipName,
+                    clipTimeSec = clipTime,
+                    loop = clipLoop,
+                    dt = lastFrameDt,
+                    crossfadeSec = crossfade,
+                    isGroundedClip = isGroundedClip,
+                    headStabilize = headStabilize
+                )
+            }
 
-            // Grounded character root matrix (1.82m scaled by 0.93 => ~1.69m natural height)
-            // Apply damped ground-contact offset so planted shoes meet the road firmly.
+            val charScale = glbChar.normalizedScaleForHeight(cosmetic.targetHeightMeters)
             Matrix.setIdentityM(runnerBaseMatrix, 0)
-            val groundedY = snap.y + glbChar.groundedOffsetY * 0.93f
+            val groundedY = snap.y + glbChar.groundedOffsetY * charScale
             Matrix.translateM(runnerBaseMatrix, 0, toWorldX(snap.x), groundedY, 0f)
             Matrix.rotateM(runnerBaseMatrix, 0, smoothTurnYaw * 0.75f, 0f, 1f, 0f)
             Matrix.rotateM(runnerBaseMatrix, 0, smoothTurnBank * 0.65f, 0f, 0f, 1f)
-            Matrix.scaleM(runnerBaseMatrix, 0, 0.93f, 0.93f, 0.93f)
+            Matrix.scaleM(runnerBaseMatrix, 0, charScale, charScale, charScale)
 
-            // Keep original UV-baked skin & olive outfit 100% natural for default Explorer;
-            // apply a gentle subtle tint only when higher-tier cosmetics are equipped.
-            val tintWeight = if (cosmetic == CharacterCosmetic.FOREST_EXPLORER) 0.0f else 0.18f
+            val tintWeight = if (cosmetic == CharacterCosmetic.FOREST_EXPLORER) 0.0f else 0.16f
             glbBodyTintScratch[0] = 1f + (hoodieRgb[0] - 1f) * tintWeight
             glbBodyTintScratch[1] = 1f + (hoodieRgb[1] - 1f) * tintWeight
             glbBodyTintScratch[2] = 1f + (hoodieRgb[2] - 1f) * tintWeight
@@ -1395,90 +1631,118 @@ class ForestGLRenderer(
             GLES20.glUniformMatrix4fv(shader.uModelMatrix, 1, false, modelMatrix, 0)
             glbChar.draw(shader, glbBodyTintScratch)
 
-            // Attach contoured backpack, scarf, and shoulder crest directly to animated spine_03 bone
-            // with subtle secondary inertia bounce & sway driven by stride & turning velocity.
-            if (glbChar.getBoneWorldMatrix("spine_03", boneWorldMatrix)) {
-                Matrix.multiplyMM(runnerUpperMatrix, 0, runnerBaseMatrix, 0, boneWorldMatrix, 0)
-                GLES20.glUniform1i(shader.uMode, 5)
-                GLES20.glUniform1f(shader.uAlpha, 1f)
-                GLES20.glUniform1f(shader.uMetallic, 0.04f)
-                GLES20.glUniform1f(shader.uRoughnessScale, 0.94f)
-                bindPbrTextures(textures.fabricAlbedo, textures.fabricNormalRough)
-
-                GLES20.glUniform3fv(shader.uPrimaryColor, 1, packRgb, 0)
-                GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
-                GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
-                System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
-                Matrix.translateM(modelMatrix, 0, 0f, 0.02f + pose.packBobY, -0.145f)
-                Matrix.rotateM(modelMatrix, 0, 10f + pose.packLagPitchDeg * 0.65f, 1f, 0f, 0f)
-                Matrix.rotateM(modelMatrix, 0, pose.packSwayDeg * 1.4f - smoothTurnBank * 0.14f, 0f, 0f, 1f)
-                Matrix.scaleM(modelMatrix, 0, 1.12f, 1.08f, 1.10f)
-                drawWithModel(runnerMeshes.backpack)
-
-                if (cosmetic.hasScarfAttachment) {
-                    GLES20.glUniform3fv(shader.uRimColor, 1, packRgb, 0)
-                    System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
-                    Matrix.translateM(modelMatrix, 0, 0f, -0.23f, -0.04f)
-                    val flutter = 4.0f + weatherMode.windStrength * 7.5f
-                    Matrix.rotateM(modelMatrix, 0, sin(animTime * (11f + weatherMode.windStrength * 4f) + snap.runCycle) * flutter, 1f, 0f, 0f)
-                    Matrix.rotateM(modelMatrix, 0, -smoothTurnBank * 0.5f, 0f, 0f, 1f)
-                    drawWithModel(runnerMeshes.scarf)
-                    GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
-                }
-                if (cosmetic.hasShoulderCrest) {
-                    GLES20.glUniform1f(shader.uMetallic, 0.45f)
-                    System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
-                    Matrix.translateM(modelMatrix, 0, 0f, -0.24f, 0.01f)
-                    Matrix.scaleM(modelMatrix, 0, 1.18f, 1.0f, 1.0f)
-                    drawWithModel(runnerMeshes.crest)
-                    GLES20.glUniform1f(shader.uMetallic, 0.04f)
-                }
-            }
+            drawCharacterAttachments(
+                glbChar = glbChar,
+                cosmetic = cosmetic,
+                hoodieRgb = hoodieRgb,
+                packRgb = packRgb,
+                rimRgb = rimRgb,
+                packBobY = pose.packBobY,
+                packLagPitchDeg = pose.packLagPitchDeg,
+                packSwayDeg = pose.packSwayDeg - smoothTurnBank * 0.10f,
+                runCycle = snap.runCycle
+            )
             return
         }
 
-        // Loud diagnostic log if default GLB failed to load; emergency procedural fallback only
+        renderProceduralFallbackRunner(snap, cosmetic, hoodieRgb, packRgb, rimRgb)
+    }
+
+    private fun drawCharacterAttachments(
+        glbChar: LoadedRiggedGltf,
+        cosmetic: CharacterCosmetic,
+        hoodieRgb: FloatArray,
+        packRgb: FloatArray,
+        rimRgb: FloatArray,
+        packBobY: Float,
+        packLagPitchDeg: Float,
+        packSwayDeg: Float,
+        runCycle: Float
+    ) {
+        GLES20.glUniform1i(shader.uMode, 5)
+        GLES20.glUniform1f(shader.uAlpha, 1f)
+        GLES20.glUniform1f(shader.uMetallic, 0.04f)
+        GLES20.glUniform1f(shader.uRoughnessScale, 0.94f)
+        bindPbrTextures(textures.fabricAlbedo, textures.fabricNormalRough)
+
+        // Draped hood cowl attached to Head bone for original Young Hooded Runner & Forest Guardian
+        if (cosmetic.hasHoodAttachment && glbChar.getHeadWorldMatrix(boneWorldMatrix)) {
+            Matrix.multiplyMM(runnerUpperMatrix, 0, runnerBaseMatrix, 0, boneWorldMatrix, 0)
+            hoodColorScratch[0] = hoodieRgb[0]
+            hoodColorScratch[1] = hoodieRgb[1]
+            hoodColorScratch[2] = hoodieRgb[2]
+            GLES20.glUniform3fv(shader.uPrimaryColor, 1, hoodColorScratch, 0)
+            GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
+            GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
+            System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
+            val headScale = if (glbChar.assetName == "explorer_male.glb") 1.04f else 1.08f
+            Matrix.translateM(modelMatrix, 0, 0f, -0.02f, -0.01f)
+            Matrix.scaleM(modelMatrix, 0, headScale, headScale, headScale)
+            drawWithModel(runnerMeshes.hoodCap)
+        }
+
+        if (glbChar.getUpperSpineWorldMatrix(boneWorldMatrix)) {
+            Matrix.multiplyMM(runnerUpperMatrix, 0, runnerBaseMatrix, 0, boneWorldMatrix, 0)
+            GLES20.glUniform3fv(shader.uPrimaryColor, 1, packRgb, 0)
+            GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
+            GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
+
+            if (cosmetic.hasScarfAttachment) {
+                GLES20.glUniform3fv(shader.uRimColor, 1, packRgb, 0)
+                System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
+                Matrix.translateM(modelMatrix, 0, 0f, -0.23f, -0.04f)
+                val flutter = 4.0f + weatherMode.windStrength * 7.5f
+                Matrix.rotateM(modelMatrix, 0, sin(animTime * (11f + weatherMode.windStrength * 4f) + runCycle) * flutter, 1f, 0f, 0f)
+                Matrix.rotateM(modelMatrix, 0, -smoothTurnBank * 0.5f, 0f, 0f, 1f)
+                drawWithModel(runnerMeshes.scarf)
+                GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
+            }
+            if (cosmetic.hasShoulderCrest) {
+                GLES20.glUniform1f(shader.uMetallic, 0.45f)
+                System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
+                Matrix.translateM(modelMatrix, 0, 0f, -0.24f, 0.01f)
+                Matrix.scaleM(modelMatrix, 0, 1.18f, 1.0f, 1.0f)
+                drawWithModel(runnerMeshes.crest)
+                GLES20.glUniform1f(shader.uMetallic, 0.04f)
+            }
+        }
+    }
+
+    private fun renderProceduralFallbackRunner(
+        snap: PlayerRenderSnapshot,
+        cosmetic: CharacterCosmetic,
+        hoodieRgb: FloatArray,
+        packRgb: FloatArray,
+        rimRgb: FloatArray
+    ) {
         if (!loggedGlbFallback) {
             loggedGlbFallback = true
             Log.e(
                 "ForestGLRenderer",
-                "Emergency fallback to procedural runner because explorer_male.glb is unavailable: ${glbAssetError ?: "unknown error"}"
+                "Emergency fallback to procedural runner because GLB models are unavailable: ${glbAssetError ?: "unknown error"}"
             )
         }
-
+        val pose = smoothFallbackPose ?: YoungRunnerKinematics.solve(snap.runCycle, snap.isDying, snap.deathProgress)
         Matrix.setIdentityM(runnerBaseMatrix, 0)
         Matrix.translateM(runnerBaseMatrix, 0, toWorldX(snap.x), pose.hipY + snap.y, 0f)
-        Matrix.rotateM(runnerBaseMatrix, 0, leanZ, 0f, 0f, 1f)
+        Matrix.rotateM(runnerBaseMatrix, 0, smoothTurnBank, 0f, 0f, 1f)
 
         bindPbrTextures(textures.fabricAlbedo, textures.fabricNormalRough)
-
         System.arraycopy(runnerBaseMatrix, 0, runnerUpperMatrix, 0, 16)
         Matrix.rotateM(runnerUpperMatrix, 0, pose.torsoLeanDeg, 1f, 0f, 0f)
         Matrix.rotateM(runnerUpperMatrix, 0, pose.torsoTwistDeg, 0f, 1f, 0f)
 
-        // 1. Tailored Trail Jacket / Hoodie Torso with draped folded hood
         GLES20.glUniform3fv(shader.uPrimaryColor, 1, hoodieRgb, 0)
         GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
         GLES20.glUniform3fv(shader.uRimColor, 1, rimRgb, 0)
         System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
         drawWithModel(runnerMeshes.torso)
 
-        // 2. Sculpted Human Neck, Head, Ears & Layered Hair (stabilized toward horizon)
         System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
         Matrix.translateM(modelMatrix, 0, 0f, 0.47f, 0.01f)
         Matrix.rotateM(modelMatrix, 0, pose.headYawCompDeg, 0f, 1f, 0f)
         Matrix.rotateM(modelMatrix, 0, pose.headPitchCompDeg, 1f, 0f, 0f)
         drawWithModel(runnerMeshes.hoodHead)
-
-        // 3. Ergonomic Contoured Hiking Backpack tightly anchored inside upperMatrix with inertia lag
-        GLES20.glUniform1f(shader.uRoughnessScale, 0.94f)
-        GLES20.glUniform3fv(shader.uPrimaryColor, 1, packRgb, 0)
-        GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
-        System.arraycopy(runnerUpperMatrix, 0, modelMatrix, 0, 16)
-        Matrix.translateM(modelMatrix, 0, 0f, 0.238f + pose.packBobY, -0.118f)
-        Matrix.rotateM(modelMatrix, 0, pose.packLagPitchDeg, 1f, 0f, 0f)
-        Matrix.rotateM(modelMatrix, 0, pose.packSwayDeg, 0f, 0f, 1f)
-        drawWithModel(runnerMeshes.backpack)
 
         if (cosmetic.hasScarfAttachment) {
             GLES20.glUniform3fv(shader.uRimColor, 1, packRgb, 0)
@@ -1495,14 +1759,12 @@ class ForestGLRenderer(
             GLES20.glUniform1f(shader.uMetallic, 0.04f)
         }
 
-        // 4. Articulated arms with smooth OVAL joints + sculpted wrist, palm, thumb & fingers
         GLES20.glUniform1f(shader.uRoughnessScale, 0.90f)
         GLES20.glUniform3fv(shader.uPrimaryColor, 1, hoodieRgb, 0)
         GLES20.glUniform3fv(shader.uSecondaryColor, 1, jacketTrimRgb, 0)
         drawArm(runnerUpperMatrix, -0.205f, pose.rightShoulderDeg, pose.rightElbowDeg)
         drawArm(runnerUpperMatrix, 0.205f, pose.leftShoulderDeg, pose.leftElbowDeg)
 
-        // 5. Tapered athletic trousers + 100% lofted running sneakers with cushioned midsole & heel tab
         GLES20.glUniform3fv(shader.uPrimaryColor, 1, trouserRgb, 0)
         GLES20.glUniform3fv(shader.uSecondaryColor, 1, shoeSoleRgb, 0)
         drawLeg(runnerBaseMatrix, -0.098f, pose.rightHipDeg, pose.rightKneeDeg)
@@ -1777,15 +2039,17 @@ class ForestGLRenderer(
                 }
             }
             WeatherMode.SUNNY -> {
+                // Keep bedtime Night mode calm and serene without bright floating square dust motes
+                if (nightFactor >= 0.50f) return
                 GLES20.glUniform3fv(shader.uPrimaryColor, 1, hexToRgb(theme.particleColor), 0)
-                val alphaScale = 0.22f + smoothDifficulty * 0.06f
+                val alphaScale = (0.20f + smoothDifficulty * 0.05f) * (1f - nightFactor)
                 for (p in engine.particles) {
                     if (!p.active) continue
-                    GLES20.glUniform1f(shader.uAlpha, (p.alpha * alphaScale).coerceAtMost(0.24f))
+                    GLES20.glUniform1f(shader.uAlpha, (p.alpha * alphaScale).coerceAtMost(0.20f))
                     Matrix.setIdentityM(modelMatrix, 0)
                     Matrix.translateM(modelMatrix, 0, p.x, p.y, p.z)
                     Matrix.rotateM(modelMatrix, 0, p.phase * 40f, 0f, 0f, 1f)
-                    val s = p.size * 0.58f
+                    val s = p.size * 0.52f
                     Matrix.scaleM(modelMatrix, 0, s, s, 1f)
                     drawWithModel(verticalQuad)
                 }

@@ -434,26 +434,33 @@ fun SettingsScreen(
 
                 // Graphics
                 UnifiedSettingBlock(label = stringResource(R.string.settings_section_graphics)) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        GraphicsQuality.entries.forEach { quality ->
-                            FilterChip(
-                                selected = selectedQuality == quality,
-                                onClick = { onGraphicsQualityChange(quality) },
-                                label = {
-                                    Text(
-                                        text = quality.label,
-                                        softWrap = true
-                                    )
-                                },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("graphics_${quality.id}")
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            GraphicsQuality.entries.forEach { quality ->
+                                FilterChip(
+                                    selected = selectedQuality == quality,
+                                    onClick = { onGraphicsQualityChange(quality) },
+                                    label = {
+                                        Text(
+                                            text = quality.label,
+                                            softWrap = true
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("graphics_${quality.id}")
+                                )
+                            }
                         }
+                        Text(
+                            text = selectedQuality.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
@@ -461,10 +468,11 @@ fun SettingsScreen(
 
                 // Worlds / Theme
                 UnifiedSettingBlock(label = stringResource(R.string.settings_section_themes)) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),

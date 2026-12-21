@@ -49,7 +49,7 @@ data class PbrTextureSet(
 object PbrTextureFactory {
 
     fun buildAll(context: Context?): PbrTextureSet {
-        val whiteDefault = uploadSolidRgba(210, 210, 210, 255)
+        val whiteDefault = uploadSolidRgba(255, 255, 255, 255)
         val flatNormalDefault = uploadSolidRgba(128, 128, 255, 220)
 
         // Real Poly Haven CC0 photographic PBR textures bundled in app/src/main/assets/textures/
@@ -206,6 +206,37 @@ object PbrTextureFactory {
         safeGenerateMipmaps(minFilterFallback = GLES20.GL_LINEAR)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
         return id
+    }
+
+    /** Adjusts minification filtering across environment textures when graphics quality changes. */
+    fun applyQualityFiltering(tex: PbrTextureSet, highQuality: Boolean, mediumQuality: Boolean) {
+        val minFilter = when {
+            highQuality -> GLES20.GL_LINEAR_MIPMAP_LINEAR
+            mediumQuality -> GLES20.GL_LINEAR_MIPMAP_NEAREST
+            else -> GLES20.GL_LINEAR
+        }
+        val ids = intArrayOf(
+            tex.barkAlbedo, tex.barkNormalRough,
+            tex.groundAlbedo, tex.groundNormalRough,
+            tex.roadAlbedo, tex.roadNormalRough,
+            tex.shoulderAlbedo, tex.shoulderNormalRough,
+            tex.foliageAlbedo, tex.foliageNormalRough,
+            tex.fernAlbedo,
+            tex.fabricAlbedo, tex.fabricNormalRough,
+            tex.plasterWallAlbedo, tex.plasterWallNormalRough,
+            tex.roofTileAlbedo, tex.roofTileNormalRough,
+            tex.woodPlankAlbedo, tex.woodPlankNormalRough,
+            tex.stoneCurbAlbedo, tex.stoneCurbNormalRough,
+            tex.paintedMetalAlbedo, tex.paintedMetalNormalRough,
+            tex.coinAlbedo, tex.coinNormalRough
+        )
+        for (id in ids) {
+            if (id == 0) continue
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, minFilter)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        }
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     }
 
     private fun loadAssetBitmap(context: Context?, assetPath: String): Bitmap? {

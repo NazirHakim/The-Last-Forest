@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 enum class MenuOverlay {
     NONE,
     THEMES,
+    SHOWROOM,
     SETTINGS,
     HISTORY_STATS
 }
@@ -49,6 +50,8 @@ data class GameUiState(
     val loadingProgress: Float = 0f,
     val activeOverlay: MenuOverlay = MenuOverlay.NONE,
     val shopInitialTab: Int = 0,
+    val showroomCosmetic: CharacterCosmetic = CharacterCosmetic.FOREST_EXPLORER,
+    val showroomYawDeg: Float = 180f,
     val liveScore: Int = 0,
     val liveCoins: Int = 0,
     val liveDistanceMeters: Int = 0,
@@ -285,7 +288,11 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
 
         gameEngine.controlMode = activeRunControlMode
         gameEngine.startNewRun()
+        audioEngine.setGameplayPaused(false)
         audioEngine.intensityLevel = 0.08f
+        glRenderer.isShowroomMode = false
+        glRenderer.previewCosmetic = null
+        glRenderer.isSimulationPaused = false
         glRenderer.isGameplayActive = true
         if (activeRunControlMode == ControlMode.GYROSCOPE) {
             gyroController.startListening()
@@ -307,17 +314,20 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
     fun pauseGame() {
         if (_uiState.value.phase != GamePhase.PLAYING) return
         audioEngine.playUiClick()
+        glRenderer.isSimulationPaused = true
         glRenderer.isGameplayActive = false
+        audioEngine.setGameplayPaused(true)
         gameEngine.leftPressed = false
         gameEngine.rightPressed = false
-        audioEngine.intensityLevel = 0.12f
         _uiState.value = _uiState.value.copy(phase = GamePhase.PAUSED)
     }
 
     fun resumeGame() {
         if (_uiState.value.phase != GamePhase.PAUSED) return
         audioEngine.playUiClick()
+        glRenderer.isSimulationPaused = false
         glRenderer.isGameplayActive = true
+        audioEngine.setGameplayPaused(false)
         audioEngine.intensityLevel = DifficultyProgression.difficultyNormalized(gameEngine.elapsedSeconds, gameEngine.score)
         _uiState.value = _uiState.value.copy(
             phase = GamePhase.PLAYING,
@@ -327,7 +337,11 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
 
     fun returnHome(activity: Activity? = null) {
         audioEngine.playUiClick()
+        glRenderer.isShowroomMode = false
+        glRenderer.previewCosmetic = null
+        glRenderer.isSimulationPaused = false
         glRenderer.isGameplayActive = false
+        audioEngine.setGameplayPaused(false)
         gameEngine.leftPressed = false
         gameEngine.rightPressed = false
         gameEngine.seedAmbientBackground()
@@ -355,8 +369,52 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun openOverlay(overlay: MenuOverlay, shopTab: Int = 0) {
+    fun openShowroom(initialCosmetic: CharacterCosmetic? = null) {
         audioEngine.playUiClick()
+        val chosen = initialCosmetic ?: CharacterCosmetic.fromId(profileState.value.selectedCosmeticId)
+        glRenderer.isSimulationPaused = false
+        glRenderer.isGameplayActive = false
+        glRenderer.previewCosmetic = chosen
+        glRenderer.showroomYawDeg = 180f
+        glRenderer.isShowroomMode = true
+        _uiState.value = _uiState.value.copy(
+            activeOverlay = MenuOverlay.SHOWROOM,
+            showroomCosmetic = chosen,
+            showroomYawDeg = 180f,
+            shopMessage = null
+        )
+    }
+
+    fun previewShowroomCharacter(cosmetic: CharacterCosmetic) {
+        audioEngine.playUiClick()
+        glRenderer.previewCosmetic = cosmetic
+        _uiState.value = _uiState.value.copy(
+            showroomCosmetic = cosmetic,
+            shopMessage = null
+        )
+    }
+
+    fun rotateShowroom(deltaDeg: Float) {
+        val next = ((_uiState.value.showroomYawDeg + deltaDeg) % 360f + 360f) % 360f
+        glRenderer.showroomYawDeg = next
+        _uiState.value = _uiState.value.copy(showroomYawDeg = next)
+    }
+
+    fun resetShowroomRotation() {
+        glRenderer.showroomYawDeg = 180f
+        _uiState.value = _uiState.value.copy(showroomYawDeg = 180f)
+    }
+
+    fun openOverlay(overlay: MenuOverlay, shopTab: Int = 0) {
+        if (overlay == MenuOverlay.SHOWROOM) {
+            openShowroom()
+            return
+        }
+        audioEngine.playUiClick()
+        if (_uiState.value.activeOverlay == MenuOverlay.SHOWROOM) {
+            glRenderer.isShowroomMode = false
+            glRenderer.previewCosmetic = null
+        }
         if (overlay == MenuOverlay.SETTINGS && gyroController.isSensorAvailable) {
             gyroController.startListening()
         }
@@ -370,6 +428,10 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
 
     fun closeOverlay() {
         audioEngine.playUiClick()
+        if (_uiState.value.activeOverlay == MenuOverlay.SHOWROOM) {
+            glRenderer.isShowroomMode = false
+            glRenderer.previewCosmetic = null
+        }
         if (_uiState.value.phase != GamePhase.PLAYING &&
             !_uiState.value.isGyroTestingOpen &&
             ControlMode.fromId(profileState.value.controlModeId) != ControlMode.GYROSCOPE
@@ -555,13 +617,13 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
             is ShopPurchaseResult.PurchasedAndEquipped -> {
                 audioEngine.playAchievement()
                 _uiState.value = _uiState.value.copy(
-                    shopMessage = "Unlocked & equipped $itemName for ${result.cost} Forest Points!"
+                    shopMessage = "Unlocked & equipped $itemName for ${result.cost} Coins! (${result.remainingCoins} left)"
                 )
             }
-            is ShopPurchaseResult.InsufficientPoints -> {
+            is ShopPurchaseResult.InsufficientCoins -> {
                 audioEngine.playUiClick()
                 _uiState.value = _uiState.value.copy(
-                    shopMessage = "Need ${result.neededMore} more Forest Points to unlock $itemName."
+                    shopMessage = "Need ${result.neededMore} more Coins to unlock $itemName."
                 )
             }
         }
@@ -590,6 +652,9 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         val profile = profileState.value
         val mode = ControlMode.fromId(profile.controlModeId)
         val state = _uiState.value
+        if (state.phase != GamePhase.PAUSED) {
+            audioEngine.setGameplayPaused(false)
+        }
         if ((state.phase == GamePhase.PLAYING || state.activeOverlay == MenuOverlay.SETTINGS || state.isGyroTestingOpen) &&
             mode == ControlMode.GYROSCOPE && gyroController.isSensorAvailable
         ) {

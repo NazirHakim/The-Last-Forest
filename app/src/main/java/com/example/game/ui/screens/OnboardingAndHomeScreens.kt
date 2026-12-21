@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -92,6 +93,7 @@ import com.example.game.model.WeatherMode
 import com.example.game.ui.components.ControlIllustration
 import com.example.game.ui.components.LastForestEmblem
 import com.example.game.ui.components.MetallicGoldCoinIcon
+import com.example.game.ui.components.WandererLevelPreview
 import com.example.ui.theme.ForestNight
 import com.example.ui.theme.ForestVoid
 
@@ -424,16 +426,23 @@ fun HomeScreen(
     val coinGold = Color(0xFFF2C94C)
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Subtle gradient scrim lets the live 3D jungle world shine through behind the menu
+        // Static cinematic forest wallpaper featuring the young hooded protagonist
+        Image(
+            painter = painterResource(id = R.drawable.img_realistic_forest_hero_1797607963186),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        // Subtle gradient scrim keeps UI crisp over the misty forest artwork
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            ForestVoid.copy(alpha = 0.72f),
-                            ForestVoid.copy(alpha = 0.24f),
-                            ForestVoid.copy(alpha = 0.68f)
+                            ForestVoid.copy(alpha = 0.78f),
+                            ForestVoid.copy(alpha = 0.34f),
+                            ForestVoid.copy(alpha = 0.76f)
                         )
                     )
                 )
@@ -446,7 +455,7 @@ fun HomeScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar: Runner badge, Coins, Forest Points, Weather, Lighting, Audio mode, Settings
+            // Top bar: Runner badge, Coins, Weather, Lighting, Audio mode, Settings
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val showChipLabels = maxWidth >= 680.dp
                 Row(
@@ -489,47 +498,18 @@ fun HomeScreen(
                         ) {
                             Row(
                                 modifier = Modifier.padding(
-                                    horizontal = if (showChipLabels) 10.dp else 8.dp,
+                                    horizontal = if (showChipLabels) 12.dp else 9.dp,
                                     vertical = 6.dp
                                 ),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 MetallicGoldCoinIcon(size = 18.dp)
-                                Spacer(Modifier.width(5.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = profile.totalCoins.toString(),
+                                    text = "${profile.totalCoins} Coins",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = coinGold,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = ForestNight.copy(alpha = 0.80f),
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
-                            modifier = Modifier.testTag("home_points_pill")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(
-                                    horizontal = if (showChipLabels) 10.dp else 8.dp,
-                                    vertical = 6.dp
-                                ),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Park,
-                                    contentDescription = "Forest Points",
-                                    tint = accent,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "${profile.forestPoints} pts",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = accent,
                                     maxLines = 1
                                 )
                             }
@@ -690,10 +670,19 @@ fun HomeScreen(
                         style = MaterialTheme.typography.displayMedium,
                         color = Color.White
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "${activeTheme.displayName}  •  ${activeCosmetic.rankTitle}" +
-                            if (activeEffect != RunnerEffect.NONE) "  •  ${activeEffect.displayName}" else "",
+                        text = stringResource(R.string.game_subtitle),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = accent,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("home_subtitle")
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "${activeTheme.displayName}  •  ${activeCosmetic.rankTitle}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.82f),
                         maxLines = 1,
@@ -783,14 +772,14 @@ fun HomeScreen(
                 // Right card: Quick stats + Characters / Worlds / Records / Settings
                 Surface(
                     modifier = Modifier
-                        .weight(0.88f)
-                        .widthIn(max = 380.dp),
+                        .weight(0.96f)
+                        .widthIn(max = 420.dp),
                     shape = RoundedCornerShape(22.dp),
                     color = ForestNight.copy(alpha = 0.86f),
                     border = BorderStroke(1.dp, accent.copy(alpha = 0.24f))
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
@@ -831,27 +820,44 @@ fun HomeScreen(
                         ) {
                             OutlinedButton(
                                 onClick = onCharactersClick,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("characters_button"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Filled.DirectionsRun, contentDescription = null, modifier = Modifier.size(18.dp))
+                                WandererLevelPreview(
+                                    cosmetic = activeCosmetic,
+                                    modifier = Modifier.size(22.dp)
+                                )
                                 Spacer(Modifier.width(5.dp))
-                                Text("Characters", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = stringResource(R.string.action_characters),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             OutlinedButton(
                                 onClick = onThemesClick,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("themes_button"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Worlds", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.action_themes),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
 
@@ -861,27 +867,41 @@ fun HomeScreen(
                         ) {
                             OutlinedButton(
                                 onClick = onHistoryClick,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("history_button"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Filled.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Records", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(Icons.Filled.BarChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.action_history),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             OutlinedButton(
                                 onClick = onSettingsClick,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("home_settings_panel_button"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Settings", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.action_settings),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

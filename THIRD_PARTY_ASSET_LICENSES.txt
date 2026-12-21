@@ -1,0 +1,93 @@
+THE LAST FOREST — THIRD-PARTY ASSET LICENSES & SOURCES
+========================================================
+
+Every third-party asset bundled inside this Android project is verified CC0 1.0
+Universal (Public Domain Dedication) — free for commercial and non-commercial
+games without restriction, or SIL Open Font License 1.1 / Apache License 2.0.
+No copyrighted IP or personal-use-only assets are bundled.
+
+------------------------------------------------------------------------
+1. 3D RIGGED CHARACTERS & ANIMATIONS (CC0 1.0 Public Domain)
+------------------------------------------------------------------------
+Creator : Quaternius (https://quaternius.com)
+License : CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+
+Bundled files in app/src/main/assets/models/:
+  • explorer_male.glb (Default Young Hooded Runner / Forest Explorer)
+    - Source: Quaternius Universal Base Characters [Standard]
+      (https://quaternius.itch.io/universal-base-characters)
+      packed with Quaternius Universal Animation Library [Standard]
+      (https://quaternius.com/packs/universalanimationlibrary.html)
+    - Contains: 65-joint humanoid rig, 4 meshes (Eyebrows, Eyes, Body, Hair),
+      3 materials, 6 embedded textures, 8 animation clips (Idle_Loop,
+      Jog_Fwd_Loop, Sprint_Loop, Jump_Start, Jump_Loop, Jump_Land,
+      Crouch_Fwd_Loop, Death01).
+
+  • female_adventurer.glb (Female Adventurer / Night Runner)
+    - Source: Quaternius Animated Women Pack (Smooth_Female_Casual)
+      via CC0 mirror: https://huggingface.co/datasets/codepawl/quaternius-glb
+      Official creator: https://quaternius.com
+    - Contains: 31-joint humanoid rig, PBR baseColorFactor materials (Skin,
+      Eyes, Hair, HairBase, Shirt, Pants, Socks), animations including
+      Female_Idle, Female_Run, Female_Jump, Female_RunningJump, Female_Roll,
+      Female_Death, Female_Walk.
+
+  • male_runner.glb (Athletic Male Runner / Street Sprinter)
+    - Source: Quaternius Animated Men Pack (Smooth_Male_LongSleeve)
+      via CC0 mirror: https://huggingface.co/datasets/codepawl/quaternius-glb
+      Official creator: https://quaternius.com
+    - Contains: 31-joint humanoid rig, PBR baseColorFactor materials (Skin,
+      Eyes, Hair, Shirt, Pants), animations including Man_Idle, Man_Run,
+      Man_Jump, Man_RunningJump, Man_Roll, Man_Death, Man_Walk.
+
+  • female_alt.glb (Crimson Drifter / Horizon Drifter)
+    - Source: Quaternius Animated Women Pack (Smooth_Female_Alternative)
+      via CC0 mirror: https://huggingface.co/datasets/codepawl/quaternius-glb
+      Official creator: https://quaternius.com
+    - Contains: 31-joint humanoid rig, PBR baseColorFactor materials (Skin,
+      Eyes, Eyebrows, Hair, HairBase, Shirt, Pants, Jacket, LightJacket),
+      animations including Female_Idle, Female_Run, Female_Jump,
+      Female_RunningJump, Female_Roll, Female_Death, Female_Walk.
+
+------------------------------------------------------------------------
+2. ENVIRONMENT PBR TEXTURES (CC0 1.0 Public Domain)
+------------------------------------------------------------------------
+Creator : Poly Haven (https://polyhaven.com/textures)
+License : CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+
+Bundled files in app/src/main/assets/textures/:
+  • bark_brown_diff.jpg / bark_brown_nor.jpg       (bark_brown_02)
+  • forest_floor_diff.jpg / forest_floor_nor.jpg   (forest_floor)
+  • forest_leaves_diff.jpg / forest_leaves_nor.jpg (forest_leaves_02)
+  • mossy_rock_diff.jpg / mossy_rock_nor.jpg       (mossy_rock)
+  • mud_leaves_diff.jpg / mud_leaves_nor.jpg       (brown_mud_leaves_01)
+
+------------------------------------------------------------------------
+3. AUDIO & MUSIC
+------------------------------------------------------------------------
+All Adventure music, Relax ambient forest soundscapes, weather ambience
+(Sunny, Rain, Snow, Wind), and SFX (footsteps, jump, slide, coin pickup,
+collision, UI feedback) are synthesized in real time on-device by
+ProceduralAudioEngine.kt. Zero copyrighted or third-party audio files
+are bundled.
+
+------------------------------------------------------------------------
+4. ORIGINAL PROCEDURAL 3D ASSETS, SHADERS & ARTWORK
+------------------------------------------------------------------------
+• Bone-anchored draped hood/cloak, hiking backpack, scarf, shoulder crest,
+  roadside scenery, vehicles, foliage variations, logs, vines, barriers,
+  and embossed milled gold coins are original Kotlin / OpenGL ES 2.0 assets.
+• Custom GLES 2.0 Cook-Torrance PBR shaders (ShaderProgram.kt).
+• Bundled drawable environment preview artwork generated for this project.
+
+------------------------------------------------------------------------
+5. TYPOGRAPHY (SIL Open Font License 1.1)
+------------------------------------------------------------------------
+• Cinzel, Plus Jakarta Sans & JetBrains Mono (Google Fonts, bundled locally)
+  License: https://openfontlicense.org/
+
+------------------------------------------------------------------------
+6. ICONS (Apache License 2.0)
+------------------------------------------------------------------------
+• Material Icons (Google)
+  License: https://www.apache.org/licenses/LICENSE-2.0
