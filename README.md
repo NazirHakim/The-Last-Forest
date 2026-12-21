@@ -29,7 +29,7 @@ A 3D landscape endless runner for Android built with Kotlin, Jetpack Compose, an
 
 - **Minimum Android Version:** Android 7.0 (API 24)
 - **Target / Compile SDK:** API 37
-- **Current App Version:** `13.0` (`versionCode 13`)
+- **Current App Version:** `15.0` (`versionCode 15`)
 - **Language & UI:** Kotlin, Jetpack Compose (Material 3)
 - **3D Rendering:** OpenGL ES 2.0 + custom GLB/glTF skeletal loader
 - **Local Storage:** AndroidX Room (offline SQLite, schema migrations preserved)
@@ -57,14 +57,16 @@ Prerequisites: JDK 17, Android SDK matching `compileSdk = 37` / `minSdk = 24`.
 The debug APK is generated at:
 `app/build/outputs/apk/debug/app-debug.apk`
 
-For signed release builds, set the following environment variables (never commit keystores or passwords):
+For signed release builds and Google Play submission, configure the following GitHub Actions repository secrets (never commit keystores or passwords):
 - `KEYSTORE_PATH` (path to `.jks` upload keystore with key alias `upload`)
 - `STORE_PASSWORD`
 - `KEY_PASSWORD`
 
 ```bash
-./gradlew :app:assembleRelease
+./gradlew :app:assembleRelease :app:bundleRelease
 ```
+
+The signed Play Store upload bundle is generated at `app/build/outputs/bundle/release/app-release.aab` when a version tag (for example `v1.0.0`) is pushed and all signing secrets are configured. The debug APK is for testing only and must not be submitted to Google Play.
 
 ## Screenshots
 
