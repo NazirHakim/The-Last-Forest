@@ -90,7 +90,7 @@ Modifications     : Transcoded from MP3 to stereo Ogg Vorbis (44.1 kHz, q1)
 
 2. Chill
    - Track Title     : Study And Relax
-   - Bundled File    : app/src/main/res/raw/music_chill.ogg (03:43, 1794 KB)
+   - Bundled File    : app/src/main/res/raw/music_chill.ogg (03:43, 1784 KB)
    - ISRC            : USUAN1900030
    - Source Page     : https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900030
    - Original MP3    : https://incompetech.com/music/royalty-free/mp3-royaltyfree/Study%20And%20Relax.mp3

@@ -322,13 +322,6 @@ class BackgroundMusicPlayer(
             val mp = MediaPlayer()
             player = mp
             mp.setAudioAttributes(attrs)
-            afd.use { descriptor ->
-                mp.setDataSource(
-                    descriptor.fileDescriptor,
-                    descriptor.startOffset,
-                    descriptor.length
-                )
-            }
             mp.isLooping = true
             mp.setOnCompletionListener { completed ->
                 // Defensive safeguard on OEM decoders where isLooping may still emit completion
@@ -346,11 +339,29 @@ class BackgroundMusicPlayer(
                     }
                 }
             }
-            mp.setOnErrorListener { _, _, _ ->
-                // Fail gracefully without crashing the game
+            mp.setOnErrorListener { errored, _, _ ->
+                // Release the broken player cleanly so it never lingers in Error state
+                if (errored === fadingOutPlayer) {
+                    releasePlayer(errored)
+                    fadingOutPlayer = null
+                } else if (errored === activePlayer) {
+                    cancelFade()
+                    releasePlayer(errored)
+                    activePlayer = null
+                    currentStyle = null
+                } else {
+                    releasePlayer(errored)
+                }
                 true
             }
-            mp.prepare()
+            afd.use { descriptor ->
+                mp.setDataSource(
+                    descriptor.fileDescriptor,
+                    descriptor.startOffset,
+                    descriptor.length
+                )
+                mp.prepare()
+            }
             mp
         } catch (_: Throwable) {
             releasePlayer(player)
