@@ -473,16 +473,16 @@ fun GameplayScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (activeAudioMode == AudioMode.RELAX) Icons.Filled.Spa else Icons.Filled.MusicNote,
+                                imageVector = audioModeIcon(activeAudioMode),
                                 contentDescription = "Audio mode ${activeAudioMode.displayName}",
-                                tint = if (activeAudioMode == AudioMode.RELAX) Color(0xFF9EEAF9) else Color.White,
+                                tint = Color(activeAudioMode.accentHex),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = activeAudioMode.displayName.uppercase(),
+                                text = audioModeShortLabel(activeAudioMode).uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (activeAudioMode == AudioMode.RELAX) Color(0xFF9EEAF9) else Color.White,
+                                color = Color(activeAudioMode.accentHex),
                                 maxLines = 1,
                                 softWrap = false
                             )

@@ -1302,4 +1302,156 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("play_button").assertIsDisplayed()
     }
+
+    @Test
+    fun `five music styles have distinct metadata verified CC BY 4_0 licenses and bundled raw audio files`() {
+        val modes = com.example.game.model.AudioMode.entries
+        assertEquals(5, modes.size)
+        assertEquals(com.example.game.model.AudioMode.ADVENTURE_ENERGY, com.example.game.model.AudioMode.fromId("adventure"))
+        assertEquals(com.example.game.model.AudioMode.RELAXING_PIANO, com.example.game.model.AudioMode.fromId("relax"))
+        assertEquals(com.example.game.model.AudioMode.ADVENTURE_ENERGY, com.example.game.model.AudioMode.fromId("unknown_legacy"))
+
+        assertEquals(5, modes.map { it.id }.toSet().size)
+        assertEquals(5, modes.map { it.rawResName }.toSet().size)
+        assertEquals(5, modes.map { it.trackTitle }.toSet().size)
+        assertEquals(5, modes.map { it.isrc }.toSet().size)
+
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        modes.forEach { mode ->
+            assertTrue("Missing composer for ${mode.id}", mode.composer.contains("Kevin MacLeod"))
+            assertTrue("Missing CC BY 4.0 license for ${mode.id}", mode.licenseName.contains("CC BY 4.0"))
+            assertEquals("https://creativecommons.org/licenses/by/4.0/", mode.licenseUrl)
+            assertTrue("Attribution must be marked required for ${mode.id}", mode.attributionRequired)
+            assertTrue("Missing source URL for ${mode.id}", mode.sourceUrl.startsWith("https://"))
+            assertTrue("Missing download URL for ${mode.id}", mode.downloadUrl.startsWith("https://"))
+            assertTrue("Missing modifications note for ${mode.id}", mode.modifications.contains("Ogg Vorbis"))
+            assertTrue("Missing attribution text for ${mode.id}", mode.attributionText.contains(mode.trackTitle))
+
+            val resId = app.resources.getIdentifier(mode.rawResName, "raw", app.packageName)
+            assertTrue("Bundled raw resource missing for ${mode.rawResName}", resId != 0)
+        }
+    }
+
+    @Test
+    fun `background music player handles single-track switching preview pause resume volume and release safely`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val player = com.example.game.audio.BackgroundMusicPlayer(app)
+        try {
+            assertEquals(com.example.game.model.AudioMode.ADVENTURE_ENERGY, player.activeStyle)
+            player.applySettings(com.example.game.model.AudioMode.CHILL, enabled = true, volume = 0.65f)
+            assertEquals(com.example.game.model.AudioMode.CHILL, player.activeStyle)
+            assertEquals(0.65f, player.currentVolume, 0.001f)
+            assertTrue(player.isMusicEnabled)
+
+            // Preview switches active track without losing saved preference
+            val previewing = player.togglePreview(com.example.game.model.AudioMode.JAZZ)
+            assertEquals(com.example.game.model.AudioMode.JAZZ, previewing)
+            assertEquals(com.example.game.model.AudioMode.JAZZ, player.currentlyPreviewing)
+            assertEquals(com.example.game.model.AudioMode.JAZZ, player.activeStyle)
+
+            // Toggling same preview off restores saved style
+            val stopped = player.togglePreview(com.example.game.model.AudioMode.JAZZ)
+            assertEquals(null, stopped)
+            assertEquals(null, player.currentlyPreviewing)
+            assertEquals(com.example.game.model.AudioMode.CHILL, player.activeStyle)
+
+            // Explicit selection persists active style and clears preview
+            player.togglePreview(com.example.game.model.AudioMode.GYM_MOTIVATION)
+            player.selectStyle(com.example.game.model.AudioMode.RELAXING_PIANO)
+            assertEquals(null, player.currentlyPreviewing)
+            assertEquals(com.example.game.model.AudioMode.RELAXING_PIANO, player.activeStyle)
+
+            // Volume clamp & pause/resume states
+            player.setMusicVolume(1.8f)
+            assertEquals(1.0f, player.currentVolume, 0.001f)
+            player.setGameplayPaused(true)
+            assertTrue(player.isEffectivelyPaused)
+            player.setGameplayPaused(false)
+            org.junit.Assert.assertFalse(player.isEffectivelyPaused)
+            player.setLifecyclePaused(true)
+            assertTrue(player.isEffectivelyPaused)
+            player.setLifecyclePaused(false)
+            org.junit.Assert.assertFalse(player.isEffectivelyPaused)
+
+            // Returning to main menu cancels lingering preview and keeps saved style
+            player.togglePreview(com.example.game.model.AudioMode.JAZZ)
+            player.onEnterMainMenu()
+            assertEquals(null, player.currentlyPreviewing)
+            assertEquals(com.example.game.model.AudioMode.RELAXING_PIANO, player.activeStyle)
+
+            // Disable music toggle
+            player.setMusicEnabled(false)
+            org.junit.Assert.assertFalse(player.isMusicEnabled)
+        } finally {
+            player.release()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun `settings screen shows all five music cards preview controls and opens music credits dialog`() {
+        var selectedMode = com.example.game.model.AudioMode.ADVENTURE_ENERGY
+        var previewMode: com.example.game.model.AudioMode? = null
+
+        composeTestRule.setContent {
+            LastForestTheme {
+                com.example.game.ui.screens.SettingsScreen(
+                    profile = PlayerProfileEntity(audioModeId = selectedMode.id, musicVolume = 0.7f),
+                    isGyroAvailable = true,
+                    liveGyroTilt = 0f,
+                    calibrationBanner = null,
+                    previewingAudioMode = previewMode,
+                    onAudioModeChange = {
+                        selectedMode = it
+                        previewMode = null
+                    },
+                    onPreviewAudioMode = {
+                        previewMode = if (previewMode == it) null else it
+                    },
+                    onMusicEnabledChange = {},
+                    onSfxEnabledChange = {},
+                    onMusicVolumeChange = {},
+                    onSfxVolumeChange = {},
+                    onControlModeChange = {},
+                    onGyroSensitivityChange = {},
+                    onRecalibrateGyro = {},
+                    onGraphicsQualityChange = {},
+                    onOpenThemes = {},
+                    onOpenHistory = {},
+                    onUpdatePlayerName = {},
+                    onResetProgress = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        com.example.game.model.AudioMode.entries.forEach { mode ->
+            composeTestRule.onNodeWithTag("settings_scroll_container")
+                .performScrollToNode(hasTestTag("music_card_${mode.id}"))
+            composeTestRule.onNodeWithTag("music_card_${mode.id}").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("music_preview_${mode.id}").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("audio_mode_${mode.id}").assertIsDisplayed()
+        }
+
+        // Verify Preview & Select callbacks fire cleanly
+        composeTestRule.onNodeWithTag("settings_scroll_container")
+            .performScrollToNode(hasTestTag("music_preview_jazz"))
+        composeTestRule.onNodeWithTag("music_preview_jazz").performClick()
+        assertEquals(com.example.game.model.AudioMode.JAZZ, previewMode)
+
+        composeTestRule.onNodeWithTag("audio_mode_gym_motivation").performClick()
+        assertEquals(com.example.game.model.AudioMode.GYM_MOTIVATION, selectedMode)
+        assertEquals(null, previewMode)
+
+        // Open dedicated Music Credits & Licenses dialog
+        composeTestRule.onNodeWithTag("settings_scroll_container")
+            .performScrollToNode(hasTestTag("settings_music_credits_button"))
+        composeTestRule.onNodeWithTag("settings_music_credits_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("music_credits_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("music_credits_close_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+    }
 }
+

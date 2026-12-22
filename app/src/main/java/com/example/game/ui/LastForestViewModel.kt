@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.game.audio.BackgroundMusicPlayer
 import com.example.game.audio.ProceduralAudioEngine
 import com.example.game.data.GameRepository
 import com.example.game.data.LastForestDatabase
@@ -63,7 +64,8 @@ data class GameUiState(
     val liveGyroTilt: Float = 0f,
     val isGyroTestingOpen: Boolean = false,
     val calibrationBannerMessage: String? = null,
-    val shopMessage: String? = null
+    val shopMessage: String? = null,
+    val previewingMusicMode: AudioMode? = null
 )
 
 class LastForestViewModel(application: Application) : AndroidViewModel(application) {
@@ -73,6 +75,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
 
     val gameEngine = GameEngine()
     val audioEngine = ProceduralAudioEngine()
+    val musicPlayer = BackgroundMusicPlayer(application)
     val gyroController = GyroscopeController(application)
     val glRenderer = ForestGLRenderer(gameEngine, application)
 
@@ -92,6 +95,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
 
     init {
         gameEngine.seedAmbientBackground()
+        audioEngine.externalMusicActive = true
         audioEngine.start()
 
         glRenderer.onFrameTick = {
@@ -261,6 +265,11 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         audioEngine.sfxEnabled = profile.sfxEnabled
         audioEngine.musicVolume = profile.musicVolume
         audioEngine.sfxVolume = profile.sfxVolume
+        musicPlayer.applySettings(
+            style = audioMode,
+            enabled = profile.musicEnabled,
+            volume = profile.musicVolume
+        )
     }
 
     fun submitOnboardingName(name: String, controlMode: ControlMode? = null) {
@@ -294,6 +303,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         audioEngine.activeTheme = activeRunTheme
         audioEngine.setGameplayPaused(false)
         audioEngine.intensityLevel = 0.08f
+        musicPlayer.setGameplayPaused(false)
         glRenderer.isShowroomMode = false
         glRenderer.previewCosmetic = null
         glRenderer.isSimulationPaused = false
@@ -321,6 +331,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         glRenderer.isSimulationPaused = true
         glRenderer.isGameplayActive = false
         audioEngine.setGameplayPaused(true)
+        musicPlayer.setGameplayPaused(true)
         gameEngine.leftPressed = false
         gameEngine.rightPressed = false
         _uiState.value = _uiState.value.copy(phase = GamePhase.PAUSED)
@@ -332,6 +343,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         glRenderer.isSimulationPaused = false
         glRenderer.isGameplayActive = true
         audioEngine.setGameplayPaused(false)
+        musicPlayer.setGameplayPaused(false)
         audioEngine.intensityLevel = DifficultyProgression.difficultyNormalized(gameEngine.elapsedSeconds, gameEngine.score)
         _uiState.value = _uiState.value.copy(
             phase = GamePhase.PLAYING,
@@ -347,6 +359,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         glRenderer.isGameplayActive = false
         audioEngine.activeTheme = GameTheme.fromId(profileState.value.selectedThemeId)
         audioEngine.setGameplayPaused(false)
+        musicPlayer.onEnterMainMenu()
         gameEngine.leftPressed = false
         gameEngine.rightPressed = false
         gameEngine.seedAmbientBackground()
@@ -354,7 +367,8 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.value = _uiState.value.copy(
             phase = GamePhase.HOME,
             activeOverlay = MenuOverlay.NONE,
-            lastRunSummary = null
+            lastRunSummary = null,
+            previewingMusicMode = null
         )
         maybeTriggerInAppReview(activity)
     }
@@ -437,6 +451,9 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
             glRenderer.isShowroomMode = false
             glRenderer.previewCosmetic = null
         }
+        if (_uiState.value.activeOverlay == MenuOverlay.SETTINGS) {
+            musicPlayer.stopPreview()
+        }
         if (_uiState.value.phase != GamePhase.PLAYING &&
             !_uiState.value.isGyroTestingOpen &&
             ControlMode.fromId(profileState.value.controlModeId) != ControlMode.GYROSCOPE
@@ -446,7 +463,8 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.value = _uiState.value.copy(
             activeOverlay = MenuOverlay.NONE,
             calibrationBannerMessage = null,
-            shopMessage = null
+            shopMessage = null,
+            previewingMusicMode = null
         )
     }
 
@@ -521,36 +539,53 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
     fun setAudioMode(mode: AudioMode) {
         audioEngine.playUiClick()
         audioEngine.audioMode = mode
+        musicPlayer.selectStyle(mode)
+        _uiState.value = _uiState.value.copy(previewingMusicMode = null)
         viewModelScope.launch { repository.updateAudioMode(mode) }
+    }
+
+    fun togglePreviewAudioMode(mode: AudioMode) {
+        val activePreview = musicPlayer.togglePreview(mode)
+        _uiState.value = _uiState.value.copy(previewingMusicMode = activePreview)
     }
 
     fun toggleAudioMode() {
         val current = AudioMode.fromId(profileState.value.audioModeId)
-        val next = if (current == AudioMode.ADVENTURE) AudioMode.RELAX else AudioMode.ADVENTURE
+        val entries = AudioMode.entries
+        val next = entries[(entries.indexOf(current) + 1) % entries.size]
         setAudioMode(next)
     }
 
     fun toggleQuickSound() {
         val profile = profileState.value
         val next = !(profile.musicEnabled || profile.sfxEnabled)
+        audioEngine.musicEnabled = next
+        audioEngine.sfxEnabled = next
+        musicPlayer.setMusicEnabled(next)
         viewModelScope.launch {
             repository.updateAudioSettings(musicEnabled = next, sfxEnabled = next)
         }
     }
 
     fun setMusicEnabled(enabled: Boolean) {
+        audioEngine.musicEnabled = enabled
+        musicPlayer.setMusicEnabled(enabled)
         viewModelScope.launch { repository.updateAudioSettings(musicEnabled = enabled) }
     }
 
     fun setSfxEnabled(enabled: Boolean) {
+        audioEngine.sfxEnabled = enabled
         viewModelScope.launch { repository.updateAudioSettings(sfxEnabled = enabled) }
     }
 
     fun setMusicVolume(volume: Float) {
+        audioEngine.musicVolume = volume
+        musicPlayer.setMusicVolume(volume)
         viewModelScope.launch { repository.updateAudioSettings(musicVolume = volume) }
     }
 
     fun setSfxVolume(volume: Float) {
+        audioEngine.sfxVolume = volume
         viewModelScope.launch { repository.updateAudioSettings(sfxVolume = volume) }
     }
 
@@ -671,6 +706,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
 
     fun onActivityPaused() {
         audioEngine.setLifecyclePaused(true)
+        musicPlayer.setLifecyclePaused(true)
         gyroController.stopListening()
         if (_uiState.value.phase == GamePhase.PLAYING) {
             pauseGame()
@@ -679,11 +715,13 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
 
     fun onActivityResumed() {
         audioEngine.setLifecyclePaused(false)
+        musicPlayer.setLifecyclePaused(false)
         val profile = profileState.value
         val mode = ControlMode.fromId(profile.controlModeId)
         val state = _uiState.value
         if (state.phase != GamePhase.PAUSED) {
             audioEngine.setGameplayPaused(false)
+            musicPlayer.setGameplayPaused(false)
         }
         if ((state.phase == GamePhase.PLAYING || state.activeOverlay == MenuOverlay.SETTINGS || state.isGyroTestingOpen) &&
             mode == ControlMode.GYROSCOPE && gyroController.isSensorAvailable
@@ -695,6 +733,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
     override fun onCleared() {
         super.onCleared()
         gyroController.stopListening()
+        musicPlayer.release()
         audioEngine.stop()
     }
 }

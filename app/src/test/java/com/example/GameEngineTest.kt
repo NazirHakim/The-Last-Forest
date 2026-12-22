@@ -448,8 +448,12 @@ class GameEngineTest {
         assertTrue(com.example.game.model.WeatherMode.RAIN.wetnessBoost > 0.5f)
         assertTrue(com.example.game.model.WeatherMode.SNOW.snowAmount > 0.5f)
         assertTrue(com.example.game.model.WeatherMode.WIND.windStrength > 1.0f)
-        assertEquals(2, com.example.game.model.AudioMode.entries.size)
+        assertEquals(5, com.example.game.model.AudioMode.entries.size)
+        assertEquals(com.example.game.model.AudioMode.ADVENTURE_ENERGY, com.example.game.model.AudioMode.fromId("adventure"))
+        assertEquals(com.example.game.model.AudioMode.CHILL, com.example.game.model.AudioMode.fromId("chill"))
         assertEquals(com.example.game.model.AudioMode.RELAX, com.example.game.model.AudioMode.fromId("relax"))
+        assertEquals(com.example.game.model.AudioMode.JAZZ, com.example.game.model.AudioMode.fromId("jazz"))
+        assertEquals(com.example.game.model.AudioMode.GYM_MOTIVATION, com.example.game.model.AudioMode.fromId("gym_motivation"))
     }
 
     @Test

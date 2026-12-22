@@ -40,6 +40,7 @@ class ProceduralAudioEngine {
     @Volatile var audioMode: AudioMode = AudioMode.ADVENTURE
     @Volatile var weatherMode: WeatherMode = WeatherMode.SUNNY
     @Volatile var intensityLevel: Float = 0.1f
+    @Volatile var externalMusicActive: Boolean = false
 
     private val lifecycleLock = Any()
     private var musicThread: Thread? = null
@@ -173,7 +174,7 @@ class ProceduralAudioEngine {
             track.play()
             trackIsPlaying = true
             while (running) {
-                val shouldSilence = isEffectivelyPaused || !musicEnabled || musicVolume <= 0.01f
+                val shouldSilence = externalMusicActive || isEffectivelyPaused || !musicEnabled || musicVolume <= 0.01f
                 if (shouldSilence) {
                     if (trackIsPlaying) {
                         try {

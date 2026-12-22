@@ -29,15 +29,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.ScreenRotation
-import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,7 +88,9 @@ fun SettingsScreen(
     calibrationBanner: String?,
     onWeatherModeChange: (WeatherMode) -> Unit = {},
     onTimeOfDayModeChange: (TimeOfDayMode) -> Unit = {},
+    previewingAudioMode: AudioMode? = null,
     onAudioModeChange: (AudioMode) -> Unit = {},
+    onPreviewAudioMode: (AudioMode) -> Unit = {},
     onMusicEnabledChange: (Boolean) -> Unit,
     onSfxEnabledChange: (Boolean) -> Unit,
     onMusicVolumeChange: (Float) -> Unit,
@@ -108,6 +112,7 @@ fun SettingsScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showCreditsDialog by remember { mutableStateOf(false) }
+    var showMusicCreditsDialog by remember { mutableStateOf(false) }
 
     val selectedControl = ControlMode.fromId(profile.controlModeId)
     val selectedQuality = GraphicsQuality.fromId(profile.graphicsQualityId)
@@ -265,36 +270,26 @@ fun SettingsScreen(
 
                 SettingsDivider()
 
-                // Audio
+                // Audio — 5 selectable bundled music styles + preview + volume controls
                 UnifiedSettingBlock(
                     label = stringResource(R.string.settings_section_audio),
-                    description = selectedAudioMode.subtitle
+                    description = if (previewingAudioMode != null) {
+                        "Previewing ${previewingAudioMode.displayName} • Tap Select to save your soundtrack."
+                    } else {
+                        "Now selected: ${selectedAudioMode.displayName} — ${selectedAudioMode.trackTitle} (${selectedAudioMode.durationText})."
+                    }
                 ) {
-                    FlowRow(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         AudioMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = selectedAudioMode == mode,
-                                onClick = { onAudioModeChange(mode) },
-                                leadingIcon = {
-                                    Icon(
-                                        if (mode == AudioMode.RELAX) Icons.Filled.Spa else Icons.Filled.MusicNote,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = mode.displayName,
-                                        softWrap = true
-                                    )
-                                },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("audio_mode_${mode.id}")
+                            MusicStyleCard(
+                                mode = mode,
+                                isSelected = selectedAudioMode == mode,
+                                isPreviewing = previewingAudioMode == mode,
+                                onSelect = { onAudioModeChange(mode) },
+                                onTogglePreview = { onPreviewAudioMode(mode) }
                             )
                         }
                     }
@@ -314,7 +309,9 @@ fun SettingsScreen(
                         value = profile.musicVolume,
                         onValueChange = onMusicVolumeChange,
                         enabled = profile.musicEnabled,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_music_volume_slider")
                     )
 
                     SettingsToggleRow(
@@ -332,8 +329,33 @@ fun SettingsScreen(
                         value = profile.sfxVolume,
                         onValueChange = onSfxVolumeChange,
                         enabled = profile.sfxEnabled,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_sfx_volume_slider")
                     )
+
+                    OutlinedButton(
+                        onClick = { showMusicCreditsDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_music_credits_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.LibraryMusic,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.settings_music_credits_button),
+                            softWrap = false,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 SettingsDivider()
@@ -778,6 +800,345 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+
+    if (showMusicCreditsDialog) {
+        AlertDialog(
+            onDismissRequest = { showMusicCreditsDialog = false },
+            modifier = Modifier.testTag("music_credits_dialog"),
+            title = { Text(stringResource(R.string.settings_music_credits_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_music_credits_intro),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    AudioMode.entries.forEach { mode ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = ForestVoid,
+                            border = BorderStroke(1.dp, Color(mode.accentHex).copy(alpha = 0.35f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "${mode.displayName} — \"${mode.trackTitle}\" (${mode.durationText})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color(mode.accentHex)
+                                )
+                                Text(
+                                    text = "Artist / Composer: ${mode.composer}  •  ISRC: ${mode.isrc}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "License: ${mode.licenseName}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "License URL: ${mode.licenseUrl}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Source: ${mode.sourceUrl}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Original Download: ${mode.downloadUrl}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Attribution Required: ${if (mode.attributionRequired) "Yes" else "No"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Modifications: ${mode.modifications}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = mode.attributionText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_music_credits_sfx_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showMusicCreditsDialog = false },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("music_credits_close_button")
+                ) {
+                    Text(text = "Close", softWrap = false, maxLines = 1)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun MusicStyleCard(
+    mode: AudioMode,
+    isSelected: Boolean,
+    isPreviewing: Boolean,
+    onSelect: () -> Unit,
+    onTogglePreview: () -> Unit
+) {
+    val accent = Color(mode.accentHex)
+    val borderColor = when {
+        isSelected -> accent.copy(alpha = 0.90f)
+        isPreviewing -> accent.copy(alpha = 0.60f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+    }
+    val cardBg = when {
+        isSelected -> accent.copy(alpha = 0.14f)
+        isPreviewing -> accent.copy(alpha = 0.08f)
+        else -> ForestVoid.copy(alpha = 0.72f)
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("music_card_${mode.id}"),
+        shape = RoundedCornerShape(16.dp),
+        color = cardBg,
+        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp)
+        ) {
+            val wide = maxWidth >= 420.dp
+            if (wide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MusicIconBadge(mode = mode, accent = accent, isSelected = isSelected)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        MusicCardTextContent(mode = mode, accent = accent, isSelected = isSelected, isPreviewing = isPreviewing)
+                    }
+                    MusicCardActions(
+                        mode = mode,
+                        accent = accent,
+                        isSelected = isSelected,
+                        isPreviewing = isPreviewing,
+                        onSelect = onSelect,
+                        onTogglePreview = onTogglePreview
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MusicIconBadge(mode = mode, accent = accent, isSelected = isSelected)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            MusicCardTextContent(mode = mode, accent = accent, isSelected = isSelected, isPreviewing = isPreviewing)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MusicCardActions(
+                            mode = mode,
+                            accent = accent,
+                            isSelected = isSelected,
+                            isPreviewing = isPreviewing,
+                            onSelect = onSelect,
+                            onTogglePreview = onTogglePreview
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicIconBadge(
+    mode: AudioMode,
+    accent: Color,
+    isSelected: Boolean
+) {
+    Surface(
+        modifier = Modifier.size(46.dp),
+        shape = RoundedCornerShape(13.dp),
+        color = accent.copy(alpha = if (isSelected) 0.24f else 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (isSelected) 0.72f else 0.35f))
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = audioModeIcon(mode),
+                contentDescription = mode.displayName,
+                tint = accent,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MusicCardTextContent(
+    mode: AudioMode,
+    accent: Color,
+    isSelected: Boolean,
+    isPreviewing: Boolean
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = mode.displayName,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (isSelected) accent else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (isPreviewing) {
+            Text(
+                text = "PREVIEWING",
+                style = MaterialTheme.typography.labelSmall,
+                color = accent,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
+    }
+    Text(
+        text = "${mode.trackTitle} • ${mode.durationText}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+    Text(
+        text = mode.subtitle,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+private fun MusicCardActions(
+    mode: AudioMode,
+    accent: Color,
+    isSelected: Boolean,
+    isPreviewing: Boolean,
+    onSelect: () -> Unit,
+    onTogglePreview: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onTogglePreview,
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag("music_preview_${mode.id}"),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(
+            1.dp,
+            if (isPreviewing) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = if (isPreviewing) accent else MaterialTheme.colorScheme.onSurface
+        )
+    ) {
+        Icon(
+            imageVector = if (isPreviewing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            contentDescription = if (isPreviewing) {
+                "Pause preview of ${mode.displayName}"
+            } else {
+                "Play preview of ${mode.displayName}"
+            },
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = if (isPreviewing) "Pause" else "Preview",
+            softWrap = false,
+            maxLines = 1
+        )
+    }
+
+    if (isSelected) {
+        Button(
+            onClick = onSelect,
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("audio_mode_${mode.id}"),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = accent,
+                contentColor = ForestVoid
+            )
+        ) {
+            Icon(
+                imageVector = Icons.Filled.CheckCircle,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "Selected",
+                softWrap = false,
+                maxLines = 1
+            )
+        }
+    } else {
+        OutlinedButton(
+            onClick = onSelect,
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("audio_mode_${mode.id}"),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)
+        ) {
+            Text(
+                text = "Select",
+                softWrap = false,
+                maxLines = 1
+            )
+        }
     }
 }
 

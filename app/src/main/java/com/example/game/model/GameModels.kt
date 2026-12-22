@@ -121,21 +121,114 @@ enum class TimeOfDayMode(
 enum class AudioMode(
     val id: String,
     val displayName: String,
-    val subtitle: String
+    val subtitle: String,
+    val rawResName: String,
+    val trackTitle: String,
+    val composer: String,
+    val isrc: String,
+    val durationText: String,
+    val sourceUrl: String,
+    val downloadUrl: String,
+    val licenseName: String,
+    val licenseUrl: String,
+    val attributionRequired: Boolean,
+    val modifications: String,
+    val accentHex: Long
 ) {
-    ADVENTURE(
+    ADVENTURE_ENERGY(
         id = "adventure",
-        displayName = "Adventure",
-        subtitle = "Cinematic mysterious forest atmosphere & gentle suspense"
+        displayName = "Adventure / Energy",
+        subtitle = "Cinematic orchestral adventure with strings, brass & percussion",
+        rawResName = "music_adventure_energy",
+        trackTitle = "Call to Adventure",
+        composer = "Kevin MacLeod (incompetech.com)",
+        isrc = "USUAN1300022",
+        durationText = "04:07",
+        sourceUrl = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300022",
+        downloadUrl = "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Call%20to%20Adventure.mp3",
+        licenseName = "Creative Commons: By Attribution 4.0 License (CC BY 4.0)",
+        licenseUrl = "https://creativecommons.org/licenses/by/4.0/",
+        attributionRequired = true,
+        modifications = "Transcoded from MP3 to stereo Ogg Vorbis (44.1 kHz, q1) and loudness-normalized to -16 LUFS for offline mobile playback.",
+        accentHex = 0xFF52E0A2
     ),
-    RELAX(
+    CHILL(
+        id = "chill",
+        displayName = "Chill",
+        subtitle = "Relaxed lofi instrumental beats with soft keys, sax & warm groove",
+        rawResName = "music_chill",
+        trackTitle = "Study And Relax",
+        composer = "Kevin MacLeod (incompetech.com)",
+        isrc = "USUAN1900030",
+        durationText = "03:43",
+        sourceUrl = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900030",
+        downloadUrl = "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Study%20And%20Relax.mp3",
+        licenseName = "Creative Commons: By Attribution 4.0 License (CC BY 4.0)",
+        licenseUrl = "https://creativecommons.org/licenses/by/4.0/",
+        attributionRequired = true,
+        modifications = "Transcoded from MP3 to stereo Ogg Vorbis (44.1 kHz, q1) and loudness-normalized to -16 LUFS for offline mobile playback.",
+        accentHex = 0xFF7BC8E8
+    ),
+    RELAXING_PIANO(
         id = "relax",
-        displayName = "Relax",
-        subtitle = "Peaceful forest breeze, stream, soft birds & bedtime pads"
+        displayName = "Relaxing Piano",
+        subtitle = "Gentle, calm & emotional solo piano for quiet forest runs",
+        rawResName = "music_relaxing_piano",
+        trackTitle = "Danse Morialta",
+        composer = "Kevin MacLeod (incompetech.com)",
+        isrc = "USUAN1200026",
+        durationText = "03:56",
+        sourceUrl = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1200026",
+        downloadUrl = "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Danse%20Morialta.mp3",
+        licenseName = "Creative Commons: By Attribution 4.0 License (CC BY 4.0)",
+        licenseUrl = "https://creativecommons.org/licenses/by/4.0/",
+        attributionRequired = true,
+        modifications = "Transcoded from MP3 to stereo Ogg Vorbis (44.1 kHz, q1) and loudness-normalized to -16 LUFS for offline mobile playback.",
+        accentHex = 0xFFB8A9F5
+    ),
+    JAZZ(
+        id = "jazz",
+        displayName = "Jazz",
+        subtitle = "Smooth lounge jazz with vibraphone, piano, upright bass & drums",
+        rawResName = "music_jazz",
+        trackTitle = "Lobby Time",
+        composer = "Kevin MacLeod (incompetech.com)",
+        isrc = "USUAN1600054",
+        durationText = "03:13",
+        sourceUrl = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600054",
+        downloadUrl = "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Lobby%20Time.mp3",
+        licenseName = "Creative Commons: By Attribution 4.0 License (CC BY 4.0)",
+        licenseUrl = "https://creativecommons.org/licenses/by/4.0/",
+        attributionRequired = true,
+        modifications = "Transcoded from MP3 to stereo Ogg Vorbis (44.1 kHz, q1) and loudness-normalized to -16 LUFS for offline mobile playback.",
+        accentHex = 0xFFF2C94C
+    ),
+    GYM_MOTIVATION(
+        id = "gym_motivation",
+        displayName = "Gym Motivation",
+        subtitle = "High-energy driving percussion, basses & horns for fast runs",
+        rawResName = "music_gym_motivation",
+        trackTitle = "Movement Proposition",
+        composer = "Kevin MacLeod (incompetech.com)",
+        isrc = "USUAN1100778",
+        durationText = "02:21",
+        sourceUrl = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100778",
+        downloadUrl = "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Movement%20Proposition.mp3",
+        licenseName = "Creative Commons: By Attribution 4.0 License (CC BY 4.0)",
+        licenseUrl = "https://creativecommons.org/licenses/by/4.0/",
+        attributionRequired = true,
+        modifications = "Transcoded from MP3 to stereo Ogg Vorbis (44.1 kHz, q1) and loudness-normalized to -16 LUFS for offline mobile playback.",
+        accentHex = 0xFFFF8A5B
     );
 
+    val attributionText: String
+        get() = "\"$trackTitle\" Kevin MacLeod (incompetech.com)\nLicensed under $licenseName\n$licenseUrl"
+
     companion object {
-        fun fromId(id: String): AudioMode = entries.find { it.id == id } ?: ADVENTURE
+        val ADVENTURE: AudioMode get() = ADVENTURE_ENERGY
+        val RELAX: AudioMode get() = RELAXING_PIANO
+
+        fun fromId(id: String): AudioMode = entries.find { it.id == id } ?: ADVENTURE_ENERGY
     }
 }
 

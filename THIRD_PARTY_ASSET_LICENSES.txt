@@ -1,10 +1,10 @@
 THE LAST FOREST — THIRD-PARTY ASSET LICENSES & SOURCES
 ========================================================
 
-Every third-party asset bundled inside this Android project is verified CC0 1.0
-Universal (Public Domain Dedication) — free for commercial and non-commercial
-games without restriction, or SIL Open Font License 1.1 / Apache License 2.0.
-No copyrighted IP or personal-use-only assets are bundled.
+Every third-party asset bundled inside this Android project is verified under
+CC0 1.0 Universal (Public Domain Dedication), Creative Commons By Attribution
+4.0 (CC BY 4.0 — commercial use permitted with attribution), SIL Open Font
+License 1.1, or Apache License 2.0. No unverified or unlicensed audio is bundled.
 
 ------------------------------------------------------------------------
 1. 3D RIGGED CHARACTERS & ANIMATIONS (CC0 1.0 Public Domain)
@@ -63,13 +63,79 @@ Bundled files in app/src/main/assets/textures/:
   • mud_leaves_diff.jpg / mud_leaves_nor.jpg       (brown_mud_leaves_01)
 
 ------------------------------------------------------------------------
-3. AUDIO & MUSIC
+3. AUDIO & MUSIC (CC BY 4.0 + Real-Time Synthesized SFX)
 ------------------------------------------------------------------------
-All Adventure music, Relax ambient forest soundscapes, weather ambience
-(Sunny, Rain, Snow, Wind), and SFX (footsteps, jump, slide, coin pickup,
-collision, UI feedback) are synthesized in real time on-device by
-ProceduralAudioEngine.kt. Zero copyrighted or third-party audio files
-are bundled.
+All five background music tracks are real full-length stereo Ogg Vorbis files
+bundled locally in app/src/main/res/raw/ (~9.0 MB total) for 100% offline
+playback. No external streaming links are used.
+
+Artist / Composer : Kevin MacLeod (https://incompetech.com)
+License           : Creative Commons: By Attribution 4.0 License (CC BY 4.0)
+License URL       : https://creativecommons.org/licenses/by/4.0/
+License Verification: https://incompetech.com/music/royalty-free/licenses/
+Attribution Req.  : Yes (displayed in Settings -> Music Credits & Licenses)
+Modifications     : Transcoded from MP3 to stereo Ogg Vorbis (44.1 kHz, q1)
+                    and loudness-normalized to -16 LUFS for offline mobile playback.
+
+1. Adventure / Energy (Default)
+   - Track Title     : Call to Adventure
+   - Bundled File    : app/src/main/res/raw/music_adventure_energy.ogg (04:07, 2170 KB)
+   - ISRC            : USUAN1300022
+   - Source Page     : https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300022
+   - Original MP3    : https://incompetech.com/music/royalty-free/mp3-royaltyfree/Call%20to%20Adventure.mp3
+   - Attribution     :
+     "Call to Adventure" Kevin MacLeod (incompetech.com)
+     Licensed under Creative Commons: By Attribution 4.0 License
+     https://creativecommons.org/licenses/by/4.0/
+
+2. Chill
+   - Track Title     : Study And Relax
+   - Bundled File    : app/src/main/res/raw/music_chill.ogg (03:43, 1794 KB)
+   - ISRC            : USUAN1900030
+   - Source Page     : https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900030
+   - Original MP3    : https://incompetech.com/music/royalty-free/mp3-royaltyfree/Study%20And%20Relax.mp3
+   - Attribution     :
+     "Study And Relax" Kevin MacLeod (incompetech.com)
+     Licensed under Creative Commons: By Attribution 4.0 License
+     https://creativecommons.org/licenses/by/4.0/
+
+3. Relaxing Piano
+   - Track Title     : Danse Morialta
+   - Bundled File    : app/src/main/res/raw/music_relaxing_piano.ogg (03:56, 1967 KB)
+   - ISRC            : USUAN1200026
+   - Source Page     : https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1200026
+   - Original MP3    : https://incompetech.com/music/royalty-free/mp3-royaltyfree/Danse%20Morialta.mp3
+   - Attribution     :
+     "Danse Morialta" Kevin MacLeod (incompetech.com)
+     Licensed under Creative Commons: By Attribution 4.0 License
+     https://creativecommons.org/licenses/by/4.0/
+
+4. Jazz
+   - Track Title     : Lobby Time
+   - Bundled File    : app/src/main/res/raw/music_jazz.ogg (03:13, 1715 KB)
+   - ISRC            : USUAN1600054
+   - Source Page     : https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600054
+   - Original MP3    : https://incompetech.com/music/royalty-free/mp3-royaltyfree/Lobby%20Time.mp3
+   - Attribution     :
+     "Lobby Time" Kevin MacLeod (incompetech.com)
+     Licensed under Creative Commons: By Attribution 4.0 License
+     https://creativecommons.org/licenses/by/4.0/
+
+5. Gym Motivation
+   - Track Title     : Movement Proposition
+   - Bundled File    : app/src/main/res/raw/music_gym_motivation.ogg (02:21, 1531 KB)
+   - ISRC            : USUAN1100778
+   - Source Page     : https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100778
+   - Original MP3    : https://incompetech.com/music/royalty-free/mp3-royaltyfree/Movement%20Proposition.mp3
+   - Attribution     :
+     "Movement Proposition" Kevin MacLeod (incompetech.com)
+     Licensed under Creative Commons: By Attribution 4.0 License
+     https://creativecommons.org/licenses/by/4.0/
+
+Sound Effects & Weather Ambience:
+All weather ambience (Sunny, Rain, Snow, Wind) and SFX (footsteps, jump, slide,
+coin pickup, collision, speed-up, achievement, UI feedback) continue to be
+synthesized in real time on-device by ProceduralAudioEngine.kt.
 
 ------------------------------------------------------------------------
 4. ORIGINAL PROCEDURAL 3D ASSETS, SHADERS & ARTWORK

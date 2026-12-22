@@ -40,12 +40,15 @@ import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Grain
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.EmojiEvents
@@ -113,6 +116,22 @@ internal fun timeOfDayIcon(mode: TimeOfDayMode): ImageVector = when (mode) {
     TimeOfDayMode.AUTO -> Icons.Filled.BrightnessAuto
     TimeOfDayMode.DAY -> Icons.Filled.WbSunny
     TimeOfDayMode.NIGHT -> Icons.Filled.DarkMode
+}
+
+internal fun audioModeIcon(mode: AudioMode): ImageVector = when (mode) {
+    AudioMode.ADVENTURE_ENERGY -> Icons.Filled.MusicNote
+    AudioMode.CHILL -> Icons.Filled.Headphones
+    AudioMode.RELAXING_PIANO -> Icons.Filled.Piano
+    AudioMode.JAZZ -> Icons.Filled.GraphicEq
+    AudioMode.GYM_MOTIVATION -> Icons.Filled.FitnessCenter
+}
+
+internal fun audioModeShortLabel(mode: AudioMode): String = when (mode) {
+    AudioMode.ADVENTURE_ENERGY -> "Adventure"
+    AudioMode.CHILL -> "Chill"
+    AudioMode.RELAXING_PIANO -> "Piano"
+    AudioMode.JAZZ -> "Jazz"
+    AudioMode.GYM_MOTIVATION -> "Gym"
 }
 
 @Composable
@@ -678,15 +697,15 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 Icon(
-                                    if (activeAudioMode == AudioMode.RELAX) Icons.Filled.Spa else Icons.Filled.MusicNote,
+                                    audioModeIcon(activeAudioMode),
                                     contentDescription = "Audio mode ${activeAudioMode.displayName}",
-                                    tint = if (activeAudioMode == AudioMode.RELAX) Color(0xFF9EEAF9) else accent,
+                                    tint = Color(activeAudioMode.accentHex),
                                     modifier = Modifier.size(18.dp)
                                 )
                                 if (showChipLabels) {
                                     Spacer(Modifier.width(5.dp))
                                     Text(
-                                        text = activeAudioMode.displayName,
+                                        text = audioModeShortLabel(activeAudioMode),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = Color.White,
                                         maxLines = 1
