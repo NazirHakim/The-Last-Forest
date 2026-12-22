@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -24,11 +26,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RotateRight
@@ -61,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.example.game.data.PlayerProfileEntity
 import com.example.game.model.CharacterCosmetic
 import com.example.game.ui.components.MetallicGoldCoinIcon
+import com.example.game.ui.components.WandererLevelPreview
 import com.example.ui.theme.ForestNight
 import com.example.ui.theme.ForestVoid
 
@@ -104,16 +110,30 @@ fun CharacterShowroomScreen(
             .fillMaxSize()
             .testTag("character_showroom_screen")
     ) {
-        // Gentle edge vignette keeps the central 3D character turntable completely clear and bright
+        // Opaque studio framing edges separate the 3D clearing cleanly while keeping the center turntable bright
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0.0f to ForestVoid.copy(alpha = 0.45f),
-                        0.28f to Color.Transparent,
-                        0.68f to Color.Transparent,
-                        1.0f to ForestVoid.copy(alpha = 0.78f)
+                        0.0f to ForestVoid.copy(alpha = 0.92f),
+                        0.22f to ForestVoid.copy(alpha = 0.35f),
+                        0.36f to Color.Transparent,
+                        0.62f to Color.Transparent,
+                        0.76f to ForestVoid.copy(alpha = 0.60f),
+                        1.0f to ForestVoid.copy(alpha = 0.96f)
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to ForestVoid.copy(alpha = 0.88f),
+                        0.16f to Color.Transparent,
+                        0.78f to Color.Transparent,
+                        1.0f to ForestVoid.copy(alpha = 0.94f)
                     )
                 )
         )
@@ -137,91 +157,126 @@ fun CharacterShowroomScreen(
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar: Back, Title, Coins balance, and Shop shortcut
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier
-                            .background(ForestNight.copy(alpha = 0.80f), CircleShape)
-                            .testTag("showroom_back_button")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "CHARACTERS",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "Drag to rotate 360° • ${showroomYawDeg.toInt()}°",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accent,
-                            maxLines = 1
-                        )
-                    }
-                }
-
+            // Top bar: Back, Title, Coins balance, Worlds shortcut, and prominent Close button
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val compact = maxWidth < 680.dp
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    IconButton(
-                        onClick = onResetRotation,
-                        modifier = Modifier
-                            .background(ForestNight.copy(alpha = 0.78f), CircleShape)
-                            .testTag("showroom_reset_rotation")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            Icons.Filled.Refresh,
-                            contentDescription = "Reset rotation",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = onOpenShop,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("showroom_open_worlds_button")
-                    ) {
-                        Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Worlds", softWrap = false, maxLines = 1)
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = ForestNight.copy(alpha = 0.88f),
-                        border = BorderStroke(1.dp, coinGold.copy(alpha = 0.55f)),
-                        modifier = Modifier.testTag("showroom_coins_balance")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .background(ForestNight.copy(alpha = 0.80f), CircleShape)
+                                .testTag("showroom_back_button")
                         ) {
-                            MetallicGoldCoinIcon(size = 18.dp)
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "$coins",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = coinGold,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color.White
                             )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "CHARACTERS",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Previewing: ${previewedCosmetic.rankTitle} • Equipped: ${equipped.rankTitle}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("showroom_status_subtitle")
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width(8.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = onResetRotation,
+                            modifier = Modifier
+                                .background(ForestNight.copy(alpha = 0.78f), CircleShape)
+                                .testTag("showroom_reset_rotation")
+                        ) {
+                            Icon(
+                                Icons.Filled.Refresh,
+                                contentDescription = "Reset rotation",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        if (!compact) {
+                            OutlinedButton(
+                                onClick = onOpenShop,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("showroom_open_worlds_button")
+                            ) {
+                                Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Worlds", softWrap = false, maxLines = 1)
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ForestNight.copy(alpha = 0.90f),
+                            border = BorderStroke(1.dp, coinGold.copy(alpha = 0.55f)),
+                            modifier = Modifier.testTag("showroom_coins_balance")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = if (compact) 9.dp else 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                MetallicGoldCoinIcon(size = 18.dp)
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "$coins",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = coinGold,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = onBack,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = ForestNight.copy(alpha = 0.92f),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .widthIn(min = 92.dp)
+                                .testTag("showroom_close_button")
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Close", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Close", maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -278,7 +333,9 @@ fun CharacterShowroomScreen(
                     border = BorderStroke(1.2.dp, accent.copy(alpha = 0.45f))
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
@@ -300,42 +357,64 @@ fun CharacterShowroomScreen(
                                 )
                             }
 
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = ForestVoid.copy(alpha = 0.85f)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFF15313E),
+                                    border = BorderStroke(1.dp, Color(0xFF7BC8E8).copy(alpha = 0.65f)),
+                                    modifier = Modifier.testTag("showroom_preview_badge")
                                 ) {
-                                    if (isEquipped) {
-                                        Icon(
-                                            Icons.Filled.CheckCircle,
-                                            contentDescription = null,
-                                            tint = accent,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = "EQUIPPED",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = accent
-                                        )
-                                    } else if (isUnlocked) {
-                                        Text(
-                                            text = "UNLOCKED",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.9f)
-                                        )
-                                    } else {
-                                        MetallicGoldCoinIcon(size = 13.dp)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = "${previewedCosmetic.unlockPointsCost}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (canAfford) coinGold else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                    Text(
+                                        text = "PREVIEW",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF9EEAF9),
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = ForestVoid.copy(alpha = 0.85f),
+                                    modifier = Modifier.testTag("showroom_ownership_badge")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isEquipped) {
+                                            Icon(
+                                                Icons.Filled.CheckCircle,
+                                                contentDescription = null,
+                                                tint = accent,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = "EQUIPPED",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = accent,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        } else if (isUnlocked) {
+                                            Text(
+                                                text = "OWNED",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.9f)
+                                            )
+                                        } else {
+                                            MetallicGoldCoinIcon(size = 13.dp)
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = "${previewedCosmetic.unlockPointsCost}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (canAfford) coinGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -403,8 +482,8 @@ fun CharacterShowroomScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = when {
-                                    isEquipped -> "Selected"
-                                    isUnlocked -> "Select Runner"
+                                    isEquipped -> "Currently Equipped"
+                                    isUnlocked -> "Equip Character"
                                     else -> "Unlock (${previewedCosmetic.unlockPointsCost} Coins)"
                                 },
                                 softWrap = false,
@@ -451,40 +530,85 @@ fun CharacterShowroomScreen(
                     ) {
                         Row(
                             modifier = Modifier
-                                .height(48.dp)
-                                .padding(horizontal = 12.dp),
+                                .heightIn(min = 52.dp)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            if (isCurrentlyEquipped) {
-                                Icon(
-                                    Icons.Filled.CheckCircle,
-                                    contentDescription = "Equipped",
-                                    tint = chipAccent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            } else if (!unlocked) {
-                                Icon(
-                                    Icons.Filled.Lock,
-                                    contentDescription = "Locked",
-                                    tint = coinGold.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(14.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ForestVoid.copy(alpha = 0.90f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                WandererLevelPreview(
+                                    cosmetic = cosmetic,
+                                    modifier = Modifier.size(30.dp)
                                 )
                             }
-                            Text(
-                                text = cosmetic.rankTitle,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.85f),
-                                softWrap = false,
-                                maxLines = 1
-                            )
-                            if (!unlocked) {
-                                Text(
-                                    text = "${cosmetic.unlockPointsCost}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = coinGold,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            Column(verticalArrangement = Arrangement.Center) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = cosmetic.rankTitle,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.90f),
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                    if (isCurrentlyEquipped) {
+                                        Icon(
+                                            Icons.Filled.CheckCircle,
+                                            contentDescription = "Equipped",
+                                            tint = chipAccent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                                if (unlocked) {
+                                    val statusText = when {
+                                        isCurrentlyEquipped && isSelected -> "Preview • Equipped"
+                                        isCurrentlyEquipped -> "Equipped"
+                                        isSelected -> "Preview"
+                                        else -> "Owned"
+                                    }
+                                    val statusColor = when {
+                                        isCurrentlyEquipped -> chipAccent
+                                        isSelected -> Color(0xFF9EEAF9)
+                                        else -> Color.White.copy(alpha = 0.68f)
+                                    }
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = statusColor,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                } else {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Lock,
+                                            contentDescription = "Locked",
+                                            tint = coinGold.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        MetallicGoldCoinIcon(size = 11.dp)
+                                        Text(
+                                            text = "${cosmetic.unlockPointsCost}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = coinGold,
+                                            fontWeight = FontWeight.Bold,
+                                            softWrap = false,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

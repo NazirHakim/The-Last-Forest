@@ -376,9 +376,13 @@ class ProceduralAudioEngine {
 }
 
 /**
- * Pure Kotlin warm forest synthesizer used by [ProceduralAudioEngine] and testable directly in JVM tests.
- * Uses exclusively smooth sine/triangle harmonics and multi-pole low-pass filtered nature beds
- * so there are zero harsh sawtooth, square, or shrill high-frequency artifacts.
+ * Pure Kotlin cinematic forest orchestra synthesizer used by [ProceduralAudioEngine] and testable
+ * directly in JVM tests. Replaces repetitive short sine-pluck arpeggios with:
+ * - Multi-voice detuned bowed string ensemble (cello, viola, violin choir) with warm 2-pole LPF
+ * - Expressive legato French horn / woodwind melody phrases with portamento glide & natural rests
+ * - Soft muffled forest frame-drum / timpani downbeat swells (scales gently with run intensity)
+ * - Natural low-pass filtered woodland wind & stream ambience
+ * Zero harsh electronic beeping, zero overlapping tracks, smooth fade-out/reset/fade-in on switch.
  */
 class ForestMusicSynthesizer(
     private val sampleRate: Int = ProceduralAudioEngine.SAMPLE_RATE
@@ -387,7 +391,14 @@ class ForestMusicSynthesizer(
     private val dt = 1.0 / sampleRate
     private var padLp1 = 0.0
     private var padLp2 = 0.0
-    private var bassLp = 0.0
+    private var bassLp1 = 0.0
+    private var bassLp2 = 0.0
+    private var leadLp1 = 0.0
+    private var leadLp2 = 0.0
+    private var leadFreqSmooth = 220.0
+    private var leadPhase = 0.0
+    private var drumLp = 0.0
+    private var drumPhase = 0.0
     private var windLp1 = 0.0
     private var windLp2 = 0.0
     private var streamLp1 = 0.0
@@ -395,12 +406,15 @@ class ForestMusicSynthesizer(
     private var smoothIntensity = 0.10
     private var relaxMix = 0.0
     private var smoothVolume = 0.0
-    private var birdCooldown = 3.8
+    private var birdCooldown = 6.0
     private var birdDuration = 0.0
     private var birdElapsed = 0.0
-    private var birdBaseFreq = 1120.0
-    private var birdSecondFreq = 980.0
+    private var birdBaseFreq = 860.0
+    private var birdSecondFreq = 760.0
     private var rng = Random(108)
+    private var currentTheme: GameTheme? = null
+    private var pendingTheme: GameTheme? = null
+    private var themeFadeGain = 1.0
 
     fun renderChunk(
         out: ShortArray,
@@ -413,13 +427,49 @@ class ForestMusicSynthesizer(
         val targetRelax = if (mode == AudioMode.RELAX) 1.0 else 0.0
         val clampedIntensity = targetIntensity.coerceIn(0f, 1f).toDouble()
         val targetVol = volume.coerceIn(0f, 1f).toDouble()
-        val profile = worldMusicProfile(theme)
-        val chordRoots = forestChordRoots(profile)
-        val relaxRoots = relaxChordRoots(profile)
-        val advNotes = mysteriousPentatonic(chordRoots[0] * 4.0)
-        val relaxNotes = peacefulPentatonic(relaxRoots[0] * 4.0)
+        if (currentTheme == null) {
+            currentTheme = theme
+            pendingTheme = null
+            themeFadeGain = 1.0
+        } else if (theme != currentTheme && theme != pendingTheme) {
+            pendingTheme = theme
+        }
 
         for (i in out.indices) {
+            // Smooth fade-out -> full filter/phrase reset -> fade-in on world switch (single track, zero pops)
+            if (pendingTheme != null) {
+                themeFadeGain = (themeFadeGain - dt * 8.5).coerceAtLeast(0.0)
+                if (themeFadeGain <= 0.001) {
+                    currentTheme = pendingTheme
+                    pendingTheme = null
+                    t = 0.0
+                    padLp1 = 0.0
+                    padLp2 = 0.0
+                    bassLp1 = 0.0
+                    bassLp2 = 0.0
+                    leadLp1 = 0.0
+                    leadLp2 = 0.0
+                    leadPhase = 0.0
+                    drumLp = 0.0
+                    drumPhase = 0.0
+                    birdDuration = 0.0
+                    birdCooldown = 6.0
+                }
+            } else if (themeFadeGain < 1.0) {
+                themeFadeGain = (themeFadeGain + dt * 5.0).coerceAtMost(1.0)
+            }
+
+            val activeWorld = currentTheme ?: theme
+            val profile = worldMusicProfile(activeWorld)
+            val chordRoots = forestChordRoots(profile, activeWorld.musicMinor)
+            val relaxRoots = relaxChordRoots(profile)
+            val melodyScale = if (activeWorld.musicMinor) {
+                dorianScale(chordRoots[0] * 4.0)
+            } else {
+                pastoralScale(chordRoots[0] * 4.0)
+            }
+            val relaxNotes = peacefulPentatonic(relaxRoots[0] * 4.0)
+
             t += dt
             // Smooth ~0.55s crossfade between Adventure and Relax with zero clicks
             relaxMix += (targetRelax - relaxMix) * 0.00018
@@ -427,12 +477,12 @@ class ForestMusicSynthesizer(
             smoothIntensity += (clampedIntensity - smoothIntensity) * 0.00020
             smoothVolume += (targetVol - smoothVolume) * 0.0012
 
-            // Distinct tempo per world AND noticeably slower/calmer in Relax than Adventure
             val advBarLen = profile.advBarSec
             val advBarPos = t / advBarLen
             val advBarIdx = advBarPos.toInt() % chordRoots.size
             val advNextIdx = (advBarIdx + 1) % chordRoots.size
-            val advBarFade = ((advBarPos % 1.0) - 0.74).coerceAtLeast(0.0) / 0.26
+            val barFrac = advBarPos % 1.0
+            val advBarFade = ((barFrac - 0.72).coerceAtLeast(0.0) / 0.28).let { it * it * (3.0 - 2.0 * it) }
             val advRoot = chordRoots[advBarIdx] * (1.0 - advBarFade) + chordRoots[advNextIdx] * advBarFade
 
             val relBarLen = profile.relBarSec
@@ -442,59 +492,104 @@ class ForestMusicSynthesizer(
             val relBarFade = ((relBarPos % 1.0) - 0.68).coerceAtLeast(0.0) / 0.32
             val relRoot = relaxRoots[relBarIdx] * (1.0 - relBarFade) + relaxRoots[relNextIdx] * relBarFade
 
-            // 1. ADVENTURE — cinematic mysterious forest escape: rhythmic cello/bass swell,
-            // minor/dorian string pad, active pentatonic harp arpeggio & soft heartbeat pulse
+            val white = rng.nextDouble() * 2.0 - 1.0
+
+            // 1. ADVENTURE — warm cinematic orchestral forest score (NO repetitive electronic beeping)
             var advSignal = 0.0
             if (advMix > 0.002) {
-                val slowBreath = 0.5 + 0.5 * sin(t * (0.31 + profile.lfoRate))
-                val pulseFreq = 1.0 / (advBarLen / 4.0)
-                val rhythmicSwell = 0.55 + 0.45 * sin(2.0 * PI * pulseFreq * t * 0.5)
-                val bassWave = sin(2.0 * PI * advRoot * t) * 0.74 +
-                    sin(2.0 * PI * advRoot * 2.0 * t) * (0.14 + 0.08 * profile.brightness) * slowBreath
-                bassLp += (bassWave - bassLp) * 0.028
-                val advBass = bassLp * 0.29 * rhythmicSwell
+                val slowBreath = 0.5 + 0.5 * sin(t * (0.24 + profile.lfoRate))
+                val archSwell = 0.72 + 0.28 * sin(barFrac * PI)
 
-                val minorThird = advRoot * 2.0 * 1.1892
-                val fifth = advRoot * 2.0 * 1.4983
-                val ninth = advRoot * 2.0 * 2.2449
-                val padRaw = sin(2.0 * PI * (advRoot * 2.0) * t) * 0.36 +
-                    sin(2.0 * PI * (minorThird * 1.002) * t) * 0.25 +
-                    sin(2.0 * PI * (fifth * 0.998) * t) * 0.26 +
-                    sin(2.0 * PI * ninth * t) * (0.09 + 0.07 * profile.brightness) * slowBreath
-                val advPadCutoff = 0.017 + 0.013 * profile.brightness + 0.012 * slowBreath + 0.011 * smoothIntensity
-                padLp1 += (padRaw - padLp1) * advPadCutoff
-                padLp2 += (padLp1 - padLp2) * advPadCutoff
-                val advPad = padLp2 * 0.40
+                // A. Bowed double-bass & warm cello foundation (rich low harmonics through warm 2-pole LPF)
+                val celloBow = sin(2.0 * PI * advRoot * t) * 0.60 +
+                    sin(2.0 * PI * (advRoot * 1.0025) * t) * 0.28 +
+                    sin(2.0 * PI * (advRoot * 2.0) * t) * (0.22 + 0.08 * profile.brightness) * slowBreath +
+                    sin(2.0 * PI * (advRoot * 3.0) * t) * 0.07 * archSwell
+                val bassCutoff = 0.014 + 0.008 * slowBreath + 0.008 * smoothIntensity
+                bassLp1 += (celloBow - bassLp1) * bassCutoff
+                bassLp2 += (bassLp1 - bassLp2) * bassCutoff
+                val advBass = bassLp2 * 0.38 * (0.78 + 0.22 * archSwell)
 
-                // Active world-varied plucked motif clearly distinct from Relax mode
-                val stepSec = (profile.advStepSec - smoothIntensity * 0.09).coerceIn(0.38, 0.72)
-                val stepIdx = (t / stepSec).toInt()
-                val stepPhase = t % stepSec
-                val pat = (stepIdx + profile.patternSeed) % 8
-                val playsNote = pat == 0 || pat == 2 || pat == 3 || pat == 5 || (smoothIntensity > 0.32 && pat == 6)
-                val harpSig = if (playsNote) {
-                    val noteFreq = advNotes[(stepIdx * 3 + advBarIdx * 2 + profile.patternSeed) % advNotes.size]
-                    val atk = (stepPhase * 28.0).coerceAtMost(1.0)
-                    val env = atk * exp(-stepPhase * 3.4)
-                    (sin(2.0 * PI * noteFreq * t) * 0.76 +
-                        sin(2.0 * PI * noteFreq * 2.0 * t) * 0.14 * exp(-stepPhase * 6.5)) * env * 0.22
+                // B. Lush detuned viola & violin string ensemble (minor/dorian or warm pastoral major)
+                val thirdRatio = if (activeWorld.musicMinor) 1.1892 else 1.2599
+                val fifthRatio = 1.4983
+                val seventhRatio = if (activeWorld.musicMinor) 1.7818 else 1.8877
+                val ninthRatio = 2.2449
+                val vib = 1.0 + 0.0022 * sin(2.0 * PI * 4.8 * t) * slowBreath
+                val sRoot = advRoot * 2.0
+                val stringRaw =
+                    sin(2.0 * PI * (sRoot * 0.9986 * vib) * t) * 0.26 +
+                    sin(2.0 * PI * (sRoot * 1.0014 * vib) * t) * 0.24 +
+                    sin(2.0 * PI * (sRoot * thirdRatio * 1.0018 * vib) * t) * 0.24 +
+                    sin(2.0 * PI * (sRoot * fifthRatio * 0.9984) * t) * 0.25 +
+                    sin(2.0 * PI * (sRoot * seventhRatio * 1.0010) * t) * (0.08 + 0.06 * slowBreath) +
+                    sin(2.0 * PI * (sRoot * ninthRatio) * t) * (0.07 + 0.06 * profile.brightness) * archSwell +
+                    // Gentle bowed upper-harmonic sheen for authentic orchestral string warmth
+                    sin(2.0 * PI * (sRoot * 2.0 * thirdRatio) * t) * (0.045 * archSwell)
+                val stringCutoff = 0.015 + 0.010 * profile.brightness + 0.012 * slowBreath + 0.010 * smoothIntensity
+                padLp1 += (stringRaw - padLp1) * stringCutoff
+                padLp2 += (padLp1 - padLp2) * stringCutoff
+                val advStrings = padLp2 * 0.48
+
+                // C. Expressive legato French horn / forest woodwind phrase across 8 slow bars (with natural rests)
+                val phraseStepLen = advBarLen * 0.5 // ~2.2–2.9s per breathy sustained note — NEVER rapid beeping
+                val phraseStep = (t / phraseStepLen).toInt() % 16
+                val phrasePhase = (t % phraseStepLen) / phraseStepLen
+                val motif = melodyMotifForWorld(activeWorld, profile.patternSeed)
+                val scaleDegree = motif[phraseStep % motif.size]
+                val leadSig = if (scaleDegree >= 0) {
+                    val targetNoteFreq = melodyScale[scaleDegree % melodyScale.size]
+                    // Smooth portamento glide between notes
+                    leadFreqSmooth += (targetNoteFreq - leadFreqSmooth) * 0.00045
+                    val leadVib = 1.0 + 0.0038 * sin(2.0 * PI * 5.2 * t) * (phrasePhase * 1.8).coerceAtMost(1.0)
+                    leadPhase += (2.0 * PI * leadFreqSmooth * leadVib) * dt
+                    if (leadPhase > 2.0 * PI) leadPhase -= 2.0 * PI
+                    // Slow expressive breath envelope: gentle bow/horn attack + warm taper
+                    val atk = sin((phrasePhase / 0.24).coerceIn(0.0, 1.0) * PI * 0.5)
+                    val rel = (1.0 - ((phrasePhase - 0.62) / 0.38).coerceIn(0.0, 1.0)).let { it * it }
+                    val env = atk * rel
+                    val breathTexture = if (profile.isWinterOrPastoral) 0.025 else 0.012
+                    val rawLead = (sin(leadPhase) * 0.72 +
+                        sin(leadPhase * 2.0) * (0.18 + 0.08 * profile.brightness) +
+                        sin(leadPhase * 3.0) * 0.07 +
+                        white * breathTexture) * env
+                    val leadCutoff = if (profile.isWinterOrPastoral) 0.042 else 0.028 + 0.012 * profile.brightness
+                    leadLp1 += (rawLead - leadLp1) * leadCutoff
+                    leadLp2 += (leadLp1 - leadLp2) * leadCutoff
+                    leadLp2 * 0.36
+                } else {
+                    // Let filter ring out smoothly during natural phrase rests
+                    leadLp1 *= 0.9994
+                    leadLp2 *= 0.9994
+                    leadLp2 * 0.36
+                }
+
+                // D. Warm distant alpine bell resonance ONLY softly on bar downbeats for Snowbound Road
+                val winterChime = if (activeWorld == GameTheme.CHRISTMAS) {
+                    val chimeT = t % (advBarLen * 2.0)
+                    val chimeEnv = (chimeT * 6.0).coerceAtMost(1.0) * exp(-chimeT * 1.45)
+                    val chimeFreq = chordRoots[advBarIdx] * 8.0 * if (advBarIdx % 2 == 0) 1.5 else 2.0
+                    (sin(2.0 * PI * chimeFreq * t) * 0.65 + sin(2.0 * PI * chimeFreq * 2.0 * t) * 0.12) * chimeEnv * 0.045
                 } else 0.0
 
-                // Gentle suspense sub-sine heartbeat during active running
-                val pulsePeriod = (1.12 - smoothIntensity * 0.26).coerceIn(0.78, 1.12)
-                val pulsePhase = t % pulsePeriod
-                val pulseEnv = if (smoothIntensity > 0.18) {
-                    val beat1 = exp(-((pulsePhase - 0.04) * 14.0).let { it * it })
-                    val beat2 = exp(-((pulsePhase - 0.22) * 16.0).let { it * it }) * 0.55
-                    (beat1 + beat2) * ((smoothIntensity - 0.18) / 0.82).coerceIn(0.0, 0.72)
+                // E. Deep muffled cinematic forest frame-drum / timpani on slow bar downbeats
+                val drumBeatLen = advBarLen * 0.5
+                val drumBeatT = t % drumBeatLen
+                val isDownbeat = ((t / drumBeatLen).toInt() % 2) == 0
+                val drumGain = (0.10 + 0.22 * smoothIntensity) * if (isDownbeat) 1.0 else 0.42
+                val drumEnv = if (isDownbeat || smoothIntensity > 0.25) {
+                    (drumBeatT * 38.0).coerceAtMost(1.0) * exp(-drumBeatT * 5.2) * drumGain
                 } else 0.0
-                val heartbeat = sin(2.0 * PI * 54.0 * t) * pulseEnv * 0.16
+                val drumFreq = 50.0 + 36.0 * exp(-drumBeatT * 14.0)
+                drumPhase += 2.0 * PI * drumFreq * dt
+                if (drumPhase > 2.0 * PI) drumPhase -= 2.0 * PI
+                val rawDrum = (sin(drumPhase) * 0.85 + white * 0.18 * exp(-drumBeatT * 26.0)) * drumEnv
+                drumLp += (rawDrum - drumLp) * 0.045
 
-                advSignal = (advBass + advPad + harpSig + heartbeat) * advMix
+                advSignal = (advBass + advStrings + leadSig + winterChime + drumLp * 0.65) * advMix
             }
 
-            // 2. RELAX — ultra-peaceful bedtime major-9th/suspended pads & sparse rounded harp chimes.
-            // Zero percussion, zero thunder, zero sharp bird noises, noticeably softer and slower.
+            // 2. RELAX — ultra-peaceful bedtime major-9th/suspended strings & sparse rounded chime.
             var relSignal = 0.0
             if (relaxMix > 0.002) {
                 val slowLull = 0.5 + 0.5 * sin(t * 0.13)
@@ -510,7 +605,6 @@ class ForestMusicSynthesizer(
                 padLp2 += (padLp1 - padLp2) * relCutoff
                 val relaxPad = padLp2 * 0.44
 
-                // Sparse warm bedtime harp notes (slow rounded attack, gentle lullaby decay)
                 val lullStep = profile.relStepSec
                 val stepIdx = (t / lullStep).toInt()
                 val stepPhase = t % lullStep
@@ -518,26 +612,24 @@ class ForestMusicSynthesizer(
                     val f = relaxNotes[(stepIdx * 2 + relBarIdx + profile.patternSeed) % relaxNotes.size]
                     val atk = (stepPhase * 8.5).coerceAtMost(1.0)
                     val env = atk * exp(-stepPhase * 1.75)
-                    sin(2.0 * PI * f * t) * env * 0.13
+                    sin(2.0 * PI * f * t) * env * 0.11
                 } else 0.0
 
                 relSignal = (relaxPad + lullNote) * relaxMix * 0.78
             }
 
-            // 3. Natural low-pass filtered woodland soundscape (soft wind + gentle stream only in Relax)
-            val white = rng.nextDouble() * 2.0 - 1.0
+            // 3. Natural low-pass filtered woodland soundscape (soft wind through pines + gentle stream)
             windLp1 += (white - windLp1) * 0.016
             windLp2 += (windLp1 - windLp2) * 0.010
             val breezeMod = 0.65 + 0.35 * sin(t * 0.19 + sin(t * 0.08) * 0.5)
-            val softBreeze = windLp2 * (0.14 - 0.03 * relaxMix) * breezeMod
+            val softBreeze = windLp2 * (0.16 - 0.03 * relaxMix) * breezeMod
 
             streamLp1 += (white - streamLp1) * 0.055
             streamLp2 += (streamLp1 - streamLp2) * 0.028
             val streamMod = 0.74 + 0.26 * sin(t * 0.54) * cosLike(t * 0.31)
-            val streamBand = (streamLp1 - streamLp2) * 0.09 * streamMod
+            val streamBand = (streamLp1 - streamLp2) * 0.08 * streamMod
 
-            // Soft distant woodland tone allowed ONLY in Adventure Sunny; completely muted in Relax
-            // so bedtime playback never contains sharp bird noises or startling chirps.
+            // Rare distant woodland call in sunny adventure only (muted in Relax)
             var birdSignal = 0.0
             val allowSoftBird = relaxMix < 0.08 && weather == WeatherMode.SUNNY
             if (allowSoftBird) {
@@ -550,40 +642,33 @@ class ForestMusicSynthesizer(
                         val env = sin(p * PI) * sin(p * PI)
                         val freq = if (p < 0.45) birdBaseFreq else birdSecondFreq
                         val softDip = if (p in 0.42..0.52) 0.15 else 1.0
-                        birdSignal = sin(2.0 * PI * freq * t) * env * softDip * 0.014 * (1.0 - relaxMix)
+                        birdSignal = sin(2.0 * PI * freq * t) * env * softDip * 0.012 * (1.0 - relaxMix)
                     }
                 } else {
                     birdCooldown -= dt
                     if (birdCooldown <= 0.0) {
-                        birdCooldown = 9.0 + rng.nextDouble() * 6.0
-                        birdDuration = 0.52 + rng.nextDouble() * 0.22
+                        birdCooldown = 11.0 + rng.nextDouble() * 7.0
+                        birdDuration = 0.52 + rng.nextDouble() * 0.24
                         birdElapsed = 0.0
-                        birdBaseFreq = 760.0 + rng.nextDouble() * 180.0
+                        birdBaseFreq = 720.0 + rng.nextDouble() * 160.0
                         birdSecondFreq = birdBaseFreq * (if (rng.nextBoolean()) 0.88 else 1.12)
                     }
                 }
             }
 
             val envBed = when (weather) {
-                WeatherMode.RAIN -> {
-                    // Calm soft drizzle (no thunder, no static hiss)
-                    streamBand * (0.95 - 0.25 * relaxMix) + softBreeze * (0.90 - 0.15 * relaxMix)
-                }
-                WeatherMode.SNOW -> {
-                    softBreeze * (1.15 - 0.25 * relaxMix) + streamBand * 0.12
-                }
+                WeatherMode.RAIN -> streamBand * (0.95 - 0.25 * relaxMix) + softBreeze * (0.90 - 0.15 * relaxMix)
+                WeatherMode.SNOW -> softBreeze * (1.20 - 0.25 * relaxMix) + streamBand * 0.10
                 WeatherMode.WIND -> {
                     val gust = 0.72 + (0.42 - 0.22 * relaxMix) * (0.5 + 0.5 * sin(t * 0.30))
-                    softBreeze * (1.35 - 0.40 * relaxMix) * gust + streamBand * 0.16
+                    softBreeze * (1.35 - 0.40 * relaxMix) * gust + streamBand * 0.14
                 }
-                WeatherMode.SUNNY -> {
-                    softBreeze * (0.80 + 0.10 * relaxMix) + streamBand * (0.42 + 0.38 * relaxMix) + birdSignal
-                }
+                WeatherMode.SUNNY -> softBreeze * (0.85 + 0.10 * relaxMix) + streamBand * (0.40 + 0.36 * relaxMix) + birdSignal
             }
 
-            val modeGain = 0.70 - 0.14 * relaxMix
-            val mixed = (advSignal + relSignal + envBed) * smoothVolume * modeGain
-            val limited = mixed / (1.0 + kotlin.math.abs(mixed) * 0.35)
+            val modeGain = 0.72 - 0.14 * relaxMix
+            val mixed = (advSignal + relSignal + envBed) * smoothVolume * modeGain * themeFadeGain
+            val limited = mixed / (1.0 + kotlin.math.abs(mixed) * 0.38)
             out[i] = (limited.coerceIn(-0.92, 0.92) * Short.MAX_VALUE).toInt().toShort()
         }
     }
@@ -595,39 +680,46 @@ class ForestMusicSynthesizer(
         val chordRotation: Int,
         val advBarSec: Double,
         val relBarSec: Double,
-        val advStepSec: Double,
         val relStepSec: Double,
         val brightness: Double,
         val lfoRate: Double,
-        val patternSeed: Int
+        val patternSeed: Int,
+        val isWinterOrPastoral: Boolean
     )
 
     private fun worldMusicProfile(theme: GameTheme): WorldMusicProfile {
         val idx = (theme.worldNumber - 1).coerceAtLeast(0)
-        // Clean whole-semitone musical keys combined with unique rotation/tempo/brightness/pattern
         val semitones = doubleArrayOf(
             0.0, 2.0, 3.0, 5.0, -2.0, 7.0, 1.0, -3.0,
             4.0, -5.0, 6.0, -1.0, 0.0, 2.0, -4.0, 5.0,
             -2.0, 4.0, 3.0, -1.0, 7.0, -3.0, 1.0, 6.0
         )
         val semi = semitones[idx % semitones.size]
-        val tempoFactor = 0.88 + ((idx * 7) % 9) * 0.032 // 0.88 .. 1.136
-        val brightness = 0.25 + ((idx * 5) % 8) * 0.09   // 0.25 .. 0.88
+        val tempoFactor = 0.90 + ((idx * 5) % 7) * 0.030
+        val brightness = 0.25 + ((idx * 5) % 8) * 0.08
+        val winterOrPastoral = theme == GameTheme.CHRISTMAS ||
+            theme == GameTheme.GREEN_DAYLIGHT ||
+            theme.sceneryKit == com.example.game.model.SceneryKit.SNOW_ALPINE ||
+            theme.sceneryKit == com.example.game.model.SceneryKit.VILLAGE_LIFE
         return WorldMusicProfile(
             semitoneShift = semi,
             chordRotation = idx % 4,
-            advBarSec = (4.6 / tempoFactor).coerceIn(3.8, 5.4),
-            relBarSec = (8.4 / (0.94 + (idx % 4) * 0.03)).coerceIn(7.6, 9.6),
-            advStepSec = (0.56 / tempoFactor).coerceIn(0.42, 0.68),
-            relStepSec = (2.05 + (idx % 4) * 0.18).coerceIn(1.90, 2.65),
+            advBarSec = (5.2 / tempoFactor).coerceIn(4.4, 6.0),
+            relBarSec = (8.6 / (0.94 + (idx % 4) * 0.03)).coerceIn(7.8, 9.8),
+            relStepSec = (2.15 + (idx % 4) * 0.20).coerceIn(2.0, 2.8),
             brightness = brightness,
-            lfoRate = (idx % 6) * 0.035,
-            patternSeed = idx % 7
+            lfoRate = (idx % 6) * 0.03,
+            patternSeed = idx % 5,
+            isWinterOrPastoral = winterOrPastoral
         )
     }
 
-    private fun forestChordRoots(profile: WorldMusicProfile): DoubleArray {
-        val base = doubleArrayOf(65.41, 58.27, 49.00, 55.00) // C minor forest cycle
+    private fun forestChordRoots(profile: WorldMusicProfile, isMinor: Boolean): DoubleArray {
+        val base = if (isMinor) {
+            doubleArrayOf(65.41, 51.91, 58.27, 49.00) // Cinematic Cm - Ab - Bb - Gm forest progression
+        } else {
+            doubleArrayOf(73.42, 55.00, 61.74, 49.00) // Warm pastoral D - A - Bm - G progression
+        }
         val scale = Math.pow(2.0, profile.semitoneShift / 12.0)
         return DoubleArray(base.size) { i ->
             base[(i + profile.chordRotation) % base.size] * scale
@@ -635,7 +727,7 @@ class ForestMusicSynthesizer(
     }
 
     private fun relaxChordRoots(profile: WorldMusicProfile): DoubleArray {
-        val base = doubleArrayOf(87.31, 73.42, 65.41, 82.41) // F major lullaby cycle
+        val base = doubleArrayOf(87.31, 73.42, 65.41, 82.41)
         val relaxSemi = kotlin.math.round(profile.semitoneShift * 0.5)
         val scale = Math.pow(2.0, relaxSemi / 12.0)
         return DoubleArray(base.size) { i ->
@@ -643,11 +735,29 @@ class ForestMusicSynthesizer(
         }
     }
 
-    private fun mysteriousPentatonic(base: Double): DoubleArray = doubleArrayOf(
-        base, base * 1.1892, base * 1.3348, base * 1.4983, base * 1.7818, base * 2.0
+    private fun dorianScale(base: Double): DoubleArray = doubleArrayOf(
+        base, base * 1.1225, base * 1.1892, base * 1.3348, base * 1.4983, base * 1.6818, base * 1.7818, base * 2.0
+    )
+
+    private fun pastoralScale(base: Double): DoubleArray = doubleArrayOf(
+        base, base * 1.1225, base * 1.2599, base * 1.4983, base * 1.6818, base * 2.0
     )
 
     private fun peacefulPentatonic(base: Double): DoubleArray = doubleArrayOf(
         base, base * 1.1225, base * 1.2599, base * 1.4983, base * 1.6818, base * 2.0
     )
+
+    // Slow, lyrical 16-step horn/woodwind motifs with intentional rests (-1)
+    private fun melodyMotifForWorld(theme: GameTheme, seed: Int): IntArray = when {
+        theme == GameTheme.DARK_SPOOKY -> intArrayOf(0, 2, 4, -1, 3, 2, 0, -1, 4, 6, 4, 3, 2, 0, -1, -1)
+        theme == GameTheme.CHRISTMAS -> intArrayOf(4, 3, 2, 4, -1, 5, 4, 2, -1, 0, 2, 3, 2, -1, -1, -1)
+        theme == GameTheme.GREEN_DAYLIGHT -> intArrayOf(0, 1, 2, 4, 3, -1, 2, 1, 0, -1, 3, 4, 5, 4, 2, -1)
+        else -> when (seed) {
+            0 -> intArrayOf(0, 2, 3, 4, -1, 2, 1, 0, -1, 3, 4, 5, 4, -1, 2, -1)
+            1 -> intArrayOf(4, -1, 3, 2, 0, -1, 1, 2, 4, 5, 4, -1, 3, 2, -1, -1)
+            2 -> intArrayOf(2, 3, 4, -1, 5, 4, 2, -1, 0, 2, 3, -1, 2, 0, -1, -1)
+            3 -> intArrayOf(0, 4, 3, 2, -1, 1, 2, 3, -1, 4, 5, 3, 2, -1, 0, -1)
+            else -> intArrayOf(3, 4, 5, -1, 4, 2, 0, -1, 2, 3, 4, 2, 1, -1, -1, -1)
+        }
+    }
 }

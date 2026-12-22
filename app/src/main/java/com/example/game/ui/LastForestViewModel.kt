@@ -246,6 +246,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         glRenderer.weatherMode = weather
         glRenderer.timeOfDayMode = timeOfDay
 
+        gameEngine.activeCosmetic = cosmetic
         gameEngine.controlMode = effectiveMode
         gameEngine.weatherMode = weather
         gameEngine.particleDensity = quality.particleScale
@@ -270,13 +271,14 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun startRun() {
+    fun startRun(overrideTheme: GameTheme? = null) {
         audioEngine.playUiClick()
         val profile = profileState.value
-        activeRunTheme = GameTheme.fromId(profile.selectedThemeId)
+        activeRunTheme = overrideTheme ?: GameTheme.fromId(profile.selectedThemeId)
         // Lock character, effect, and theme at run start cleanly
+        val selectedCosmetic = CharacterCosmetic.fromId(profile.selectedCosmeticId)
         glRenderer.activeTheme = activeRunTheme
-        glRenderer.activeCosmetic = CharacterCosmetic.fromId(profile.selectedCosmeticId)
+        glRenderer.activeCosmetic = selectedCosmetic
         glRenderer.activeEffect = RunnerEffect.fromId(profile.selectedEffectId)
 
         val requestedMode = ControlMode.fromId(profile.controlModeId)
@@ -286,8 +288,10 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
             requestedMode
         }
 
+        gameEngine.activeCosmetic = selectedCosmetic
         gameEngine.controlMode = activeRunControlMode
         gameEngine.startNewRun()
+        audioEngine.activeTheme = activeRunTheme
         audioEngine.setGameplayPaused(false)
         audioEngine.intensityLevel = 0.08f
         glRenderer.isShowroomMode = false
@@ -341,6 +345,7 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
         glRenderer.previewCosmetic = null
         glRenderer.isSimulationPaused = false
         glRenderer.isGameplayActive = false
+        audioEngine.activeTheme = GameTheme.fromId(profileState.value.selectedThemeId)
         audioEngine.setGameplayPaused(false)
         gameEngine.leftPressed = false
         gameEngine.rightPressed = false
@@ -590,34 +595,59 @@ class LastForestViewModel(application: Application) : AndroidViewModel(applicati
     fun selectOrBuyTheme(theme: GameTheme) {
         viewModelScope.launch {
             val result = repository.purchaseOrSelectTheme(theme)
-            handleShopResult(theme.displayName, result)
+            handleShopResult(theme.displayName, result, isWorld = true)
+            if (result !is ShopPurchaseResult.InsufficientCoins) {
+                glRenderer.activeTheme = theme
+                audioEngine.activeTheme = theme
+            }
+        }
+    }
+
+    fun playWorld(theme: GameTheme) {
+        val profile = profileState.value
+        val unlockedSet = profile.unlockedThemesCsv.split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toSet() + setOf(GameTheme.DARK_SPOOKY.id, profile.selectedThemeId)
+        if (theme.unlockPointsCost > 0 && !unlockedSet.contains(theme.id)) {
+            audioEngine.playUiClick()
+            _uiState.value = _uiState.value.copy(shopMessage = "Unlock ${theme.displayName} before playing.")
+            return
+        }
+        viewModelScope.launch {
+            if (profile.selectedThemeId != theme.id) {
+                repository.purchaseOrSelectTheme(theme)
+            }
+            startRun(overrideTheme = theme)
         }
     }
 
     fun selectOrBuyCosmetic(cosmetic: CharacterCosmetic) {
         viewModelScope.launch {
             val result = repository.purchaseOrSelectCosmetic(cosmetic)
-            handleShopResult(cosmetic.rankTitle, result)
+            handleShopResult(cosmetic.rankTitle, result, isWorld = false)
         }
     }
 
     fun selectOrBuyEffect(effect: RunnerEffect) {
         viewModelScope.launch {
             val result = repository.purchaseOrSelectEffect(effect)
-            handleShopResult(effect.displayName, result)
+            handleShopResult(effect.displayName, result, isWorld = false)
         }
     }
 
-    private fun handleShopResult(itemName: String, result: ShopPurchaseResult) {
+    private fun handleShopResult(itemName: String, result: ShopPurchaseResult, isWorld: Boolean = false) {
         when (result) {
             is ShopPurchaseResult.EquippedExisting -> {
                 audioEngine.playUiClick()
-                _uiState.value = _uiState.value.copy(shopMessage = "Equipped $itemName")
+                val verb = if (isWorld) "Selected" else "Equipped"
+                _uiState.value = _uiState.value.copy(shopMessage = "$verb $itemName")
             }
             is ShopPurchaseResult.PurchasedAndEquipped -> {
                 audioEngine.playAchievement()
+                val verb = if (isWorld) "Unlocked & selected" else "Unlocked & equipped"
                 _uiState.value = _uiState.value.copy(
-                    shopMessage = "Unlocked & equipped $itemName for ${result.cost} Coins! (${result.remainingCoins} left)"
+                    shopMessage = "$verb $itemName for ${result.cost} Coins! (${result.remainingCoins} left)"
                 )
             }
             is ShopPurchaseResult.InsufficientCoins -> {

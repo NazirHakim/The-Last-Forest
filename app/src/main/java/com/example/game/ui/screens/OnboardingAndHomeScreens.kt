@@ -1,5 +1,7 @@
 package com.example.game.ui.screens
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -68,10 +70,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -391,6 +396,32 @@ fun OnboardingScreen(
     }
 }
 
+private enum class HomeShowcaseScene(
+    val id: String,
+    val label: String,
+    val drawableRes: Int,
+    val alignment: Alignment
+) {
+    TRAIL(
+        id = "trail",
+        label = "Trail",
+        drawableRes = R.drawable.img_home_hero_left_runner,
+        alignment = BiasAlignment(-0.55f, 0.0f)
+    ),
+    CLEARING(
+        id = "clearing",
+        label = "Clearing",
+        drawableRes = R.drawable.img_home_forest_clearing,
+        alignment = Alignment.Center
+    ),
+    RIDGE(
+        id = "ridge",
+        label = "Ridge",
+        drawableRes = R.drawable.img_home_forest_ridge,
+        alignment = Alignment.Center
+    )
+}
+
 @Composable
 fun HomeScreen(
     profile: PlayerProfileEntity,
@@ -424,26 +455,56 @@ fun HomeScreen(
     }
     val accent = activeTheme.composeAccent()
     val coinGold = Color(0xFFF2C94C)
+    var selectedScene by remember { mutableStateOf(HomeShowcaseScene.TRAIL) }
+    val titleShadow = remember {
+        Shadow(
+            color = Color.Black.copy(alpha = 0.78f),
+            offset = Offset(0f, 3f),
+            blurRadius = 10f
+        )
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Static cinematic forest wallpaper featuring the young hooded protagonist
-        Image(
-            painter = painterResource(id = R.drawable.img_realistic_forest_hero_1797607963186),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-        // Subtle gradient scrim keeps UI crisp over the misty forest artwork
+        // Crossfading cinematic forest backdrop; default TRAIL frames the runner cleanly on the LEFT
+        Crossfade(
+            targetState = selectedScene,
+            animationSpec = tween(durationMillis = 420),
+            label = "home_scene_backdrop",
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("home_scene_backdrop")
+        ) { scene ->
+            Image(
+                painter = painterResource(id = scene.drawableRes),
+                contentDescription = "${scene.label} forest artwork",
+                contentScale = ContentScale.Crop,
+                alignment = scene.alignment,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        // Subtle gradient scrim preserves full runner visibility on the left while keeping right card & UI crisp
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        listOf(
-                            ForestVoid.copy(alpha = 0.78f),
-                            ForestVoid.copy(alpha = 0.34f),
-                            ForestVoid.copy(alpha = 0.76f)
-                        )
+                        0.0f to ForestVoid.copy(alpha = 0.36f),
+                        0.28f to ForestVoid.copy(alpha = 0.14f),
+                        0.50f to ForestVoid.copy(alpha = 0.30f),
+                        0.72f to ForestVoid.copy(alpha = 0.64f),
+                        1.0f to ForestVoid.copy(alpha = 0.80f)
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to ForestVoid.copy(alpha = 0.44f),
+                        0.22f to Color.Transparent,
+                        0.68f to Color.Transparent,
+                        1.0f to ForestVoid.copy(alpha = 0.62f)
                     )
                 )
         )
@@ -662,125 +723,135 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 Column(
-                    modifier = Modifier.weight(1.15f),
-                    verticalArrangement = Arrangement.Center
+                    modifier = Modifier
+                        .weight(1.18f)
+                        .fillMaxHeight()
+                        .padding(top = 4.dp, bottom = 2.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = stringResource(R.string.game_title_upper),
-                        style = MaterialTheme.typography.displayMedium,
-                        color = Color.White
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.game_subtitle),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = accent,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("home_subtitle")
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "${activeTheme.displayName}  •  ${activeCosmetic.rankTitle}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.82f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ControlOptionCard(
-                            title = "Touch Controls",
-                            subtitle = "Tap / Swipe • Jump & Slide",
-                            isGyro = false,
-                            selected = selectedControl == ControlMode.BUTTONS,
-                            enabled = true,
-                            accent = accent,
-                            onClick = { onSelectControlMode(ControlMode.BUTTONS) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_control_buttons")
+                    // Upper-left title block keeps the middle-left open so the runner silhouette is clearly visible
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.game_title_upper),
+                            style = MaterialTheme.typography.displayMedium.copy(shadow = titleShadow),
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        ControlOptionCard(
-                            title = "Gyroscope",
-                            subtitle = if (isGyroAvailable) "Tilt to steer • Tap Jump/Slide" else "Unavailable",
-                            isGyro = true,
-                            selected = selectedControl == ControlMode.GYROSCOPE,
-                            enabled = isGyroAvailable,
-                            accent = accent,
-                            onClick = {
-                                onSelectControlMode(ControlMode.GYROSCOPE)
-                                onToggleGyroTest(true)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_control_gyroscope")
+                        Text(
+                            text = stringResource(R.string.game_subtitle),
+                            style = MaterialTheme.typography.labelLarge.copy(shadow = titleShadow),
+                            color = accent,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("home_subtitle")
+                        )
+                        Text(
+                            text = "${activeTheme.displayName}  •  ${activeCosmetic.rankTitle}",
+                            style = MaterialTheme.typography.bodyMedium.copy(shadow = titleShadow),
+                            color = Color.White.copy(alpha = 0.90f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = onPlayClick,
-                            modifier = Modifier
-                                .height(54.dp)
-                                .widthIn(min = 210.dp)
-                                .testTag("play_button"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accent,
-                                contentColor = ForestVoid
-                            )
+                    // Lower-left controls & PLAY CTA anchored cleanly without obscuring the runner
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(26.dp)
+                            ControlOptionCard(
+                                title = "Touch Controls",
+                                subtitle = "Tap / Swipe • Jump & Slide",
+                                isGyro = false,
+                                selected = selectedControl == ControlMode.BUTTONS,
+                                enabled = true,
+                                accent = accent,
+                                onClick = { onSelectControlMode(ControlMode.BUTTONS) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("home_control_buttons")
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.action_play),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                            ControlOptionCard(
+                                title = "Gyroscope",
+                                subtitle = if (isGyroAvailable) "Tilt to steer • Tap Jump/Slide" else "Unavailable",
+                                isGyro = true,
+                                selected = selectedControl == ControlMode.GYROSCOPE,
+                                enabled = isGyroAvailable,
+                                accent = accent,
+                                onClick = {
+                                    onSelectControlMode(ControlMode.GYROSCOPE)
+                                    onToggleGyroTest(true)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("home_control_gyroscope")
                             )
                         }
 
-                        if (selectedControl == ControlMode.GYROSCOPE && isGyroAvailable) {
-                            OutlinedButton(
-                                onClick = { onToggleGyroTest(true) },
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = onPlayClick,
                                 modifier = Modifier
-                                    .height(54.dp)
-                                    .testTag("home_gyro_calibrate_button"),
-                                shape = RoundedCornerShape(14.dp)
+                                    .height(52.dp)
+                                    .widthIn(min = 210.dp)
+                                    .testTag("play_button"),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = accent,
+                                    contentColor = ForestVoid
+                                )
                             ) {
-                                Icon(Icons.Filled.ScreenRotation, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Calibrate")
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.action_play),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            if (selectedControl == ControlMode.GYROSCOPE && isGyroAvailable) {
+                                OutlinedButton(
+                                    onClick = { onToggleGyroTest(true) },
+                                    modifier = Modifier
+                                        .height(52.dp)
+                                        .testTag("home_gyro_calibrate_button"),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Icon(Icons.Filled.ScreenRotation, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Calibrate")
+                                }
                             }
                         }
                     }
                 }
 
-                // Right card: Quick stats + Characters / Worlds / Records / Settings
+                // Right card: Quick stats + Characters / Worlds / Records / Settings + Forest Scenes gallery
                 Surface(
                     modifier = Modifier
-                        .weight(0.96f)
-                        .widthIn(max = 420.dp),
+                        .weight(0.92f)
+                        .widthIn(max = 396.dp)
+                        .testTag("home_right_stats_card"),
                     shape = RoundedCornerShape(22.dp),
-                    color = ForestNight.copy(alpha = 0.86f),
+                    color = ForestNight.copy(alpha = 0.88f),
                     border = BorderStroke(1.dp, accent.copy(alpha = 0.24f))
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -902,6 +973,59 @@ fun HomeScreen(
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                        }
+
+                        // Compact atmospheric showcase strip — sits cleanly inside menu card without overlapping buttons/scores/text
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            HomeShowcaseScene.entries.forEach { scene ->
+                                val isActive = scene == selectedScene
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(
+                                            width = if (isActive) 1.8.dp else 1.dp,
+                                            color = if (isActive) accent else Color.White.copy(alpha = 0.18f),
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { selectedScene = scene }
+                                        .testTag("home_scene_${scene.id}")
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = scene.drawableRes),
+                                        contentDescription = "${scene.label} scene",
+                                        contentScale = ContentScale.Crop,
+                                        alignment = scene.alignment,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    0.3f to Color.Transparent,
+                                                    1.0f to ForestVoid.copy(alpha = 0.80f)
+                                                )
+                                            )
+                                    )
+                                    Text(
+                                        text = scene.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isActive) accent else Color.White.copy(alpha = 0.90f),
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(horizontal = 4.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                         }
                     }

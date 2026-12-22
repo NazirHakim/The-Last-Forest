@@ -1,5 +1,6 @@
 package com.example.game.engine
 
+import com.example.game.model.CharacterCosmetic
 import com.example.game.model.ControlMode
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -15,21 +16,52 @@ import kotlin.math.roundToInt
 class PlayerController {
     companion object {
         const val PLAYER_Z = 0f
-        const val PLAYER_RADIUS = 0.35f
+        const val PLAYER_RADIUS = 0.30f
         const val LANE_WIDTH = 2.4f
         const val MIN_LANE = -1
         const val MAX_LANE = 1
-        const val MAX_X = TreeGenerator.PLAYABLE_HALF_WIDTH - 0.35f
+        const val MAX_X = TreeGenerator.PLAYABLE_HALF_WIDTH - 0.30f
         const val MAX_LATERAL_SPEED = 12.8f
         const val ACCEL = 66f
         const val DAMPING = 16f
 
-        const val JUMP_VELOCITY = 11.4f
-        const val GRAVITY = 31.0f
-        const val FAST_FALL_VELOCITY = -17.5f
-        const val SLIDE_DURATION = 0.68f
-        const val LANDING_DURATION = 0.22f
+        // Tuned grounded athletic arc: apex = v^2 / (2g) = 1.125m, airtime = 0.50s
+        const val JUMP_VELOCITY = 9.0f
+        const val GRAVITY = 36.0f
+
+        // Balanced tuning for Aria (FOREST_SURVIVOR): apex = 1.50m, airtime = 0.61s
+        const val ARIA_JUMP_VELOCITY = 9.8f
+        const val ARIA_GRAVITY = 32.0f
+
+        const val FAST_FALL_VELOCITY = -19.0f
+        const val SLIDE_DURATION = 0.66f
+        const val LANDING_DURATION = 0.18f
+
+        fun jumpVelocityFor(cosmetic: CharacterCosmetic): Float = when (cosmetic) {
+            CharacterCosmetic.FOREST_SURVIVOR -> ARIA_JUMP_VELOCITY
+            else -> JUMP_VELOCITY
+        }
+
+        fun gravityFor(cosmetic: CharacterCosmetic): Float = when (cosmetic) {
+            CharacterCosmetic.FOREST_SURVIVOR -> ARIA_GRAVITY
+            else -> GRAVITY
+        }
     }
+
+    @Volatile
+    var activeCosmetic: CharacterCosmetic = CharacterCosmetic.FOREST_EXPLORER
+
+    val effectiveJumpVelocity: Float
+        get() = jumpVelocityFor(activeCosmetic)
+
+    val effectiveGravity: Float
+        get() = gravityFor(activeCosmetic)
+
+    val expectedJumpApexMeters: Float
+        get() = (effectiveJumpVelocity * effectiveJumpVelocity) / (2f * effectiveGravity)
+
+    val expectedJumpAirtimeSeconds: Float
+        get() = (2f * effectiveJumpVelocity) / effectiveGravity
 
     var x: Float = 0f
         private set
@@ -98,7 +130,7 @@ class PlayerController {
         slideTimer = 0f
         pendingSlideOnLand = false
         isJumping = true
-        vy = JUMP_VELOCITY
+        vy = effectiveJumpVelocity
         return true
     }
 
@@ -170,7 +202,7 @@ class PlayerController {
 
         // Vertical jump physics
         if (isJumping) {
-            vy -= GRAVITY * dt
+            vy -= effectiveGravity * dt
             y += vy * dt
             if (y <= 0f) {
                 y = 0f

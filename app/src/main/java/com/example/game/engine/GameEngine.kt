@@ -1,5 +1,6 @@
 package com.example.game.engine
 
+import com.example.game.model.CharacterCosmetic
 import com.example.game.model.CoinBurstParticle
 import com.example.game.model.CoinItem
 import com.example.game.model.ControlMode
@@ -60,6 +61,11 @@ class GameEngine(
     @Volatile var controlMode: ControlMode = ControlMode.BUTTONS
     @Volatile var weatherMode: WeatherMode = WeatherMode.SUNNY
     @Volatile var particleDensity: Float = 0.85f
+    var activeCosmetic: CharacterCosmetic
+        get() = playerController.activeCosmetic
+        set(value) {
+            playerController.activeCosmetic = value
+        }
 
     var score: Int = 0
         private set

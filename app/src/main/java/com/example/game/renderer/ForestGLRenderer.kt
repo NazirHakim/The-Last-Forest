@@ -135,6 +135,10 @@ class ForestGLRenderer(
     private val celestialScratch = FloatArray(3)
     private val lightDirScratch = FloatArray(3)
     private val leafVarScratch = FloatArray(3)
+    // Reusable front-to-back sorted visible tree indices so pool recycling NEVER causes popping/blinking
+    private val sortedBorderIndices = IntArray(192)
+    private val sortedBorderZ = FloatArray(192)
+    private val sortedPlayableIndices = IntArray(128)
 
     // Reusable static PBR material tints (zero allocation inside draw loop)
     private val trouserRgb = floatArrayOf(0.14f, 0.16f, 0.19f)
@@ -168,17 +172,6 @@ class ForestGLRenderer(
     private var smoothCamX = 0f
     private var smoothCamY = 1.98f
     private var smoothDifficulty = 0f
-
-    // Fixed-size runner trail history (zero allocation per frame)
-    private val trailSampleCount = 10
-    private val trailHistX = FloatArray(trailSampleCount)
-    private val trailHistY = FloatArray(trailSampleCount)
-    private val trailHistZ = FloatArray(trailSampleCount)
-    private var trailSampleTimer = 0f
-    private var trailInitialized = false
-    private val trailStreakOffsets = floatArrayOf(-0.46f, 0.42f, -0.76f, 0.72f)
-    private val trailStreakSeeds = floatArrayOf(0.08f, 0.37f, 0.64f, 0.89f)
-    private val trailStreakLengths = floatArrayOf(1.9f, 1.55f, 2.35f, 1.75f)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         isRendererReady = false
@@ -546,12 +539,12 @@ class ForestGLRenderer(
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
         val camX = 0f
-        val camY = 1.24f
-        val camZ = -3.45f
+        val camY = 1.08f
+        val camZ = -3.05f
         Matrix.setLookAtM(
             viewMatrix, 0,
             camX, camY, camZ,
-            0f, 0.90f, 0f,
+            0f, 0.78f, 0f,
             0f, 1f, 0f
         )
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
@@ -671,9 +664,18 @@ class ForestGLRenderer(
             val groundedY = glbChar.groundedOffsetY * charScale
             Matrix.translateM(runnerBaseMatrix, 0, 0f, groundedY, 0f)
             Matrix.rotateM(runnerBaseMatrix, 0, showroomYawDeg, 0f, 1f, 0f)
-            Matrix.scaleM(runnerBaseMatrix, 0, charScale, charScale, charScale)
+            Matrix.scaleM(
+                runnerBaseMatrix, 0,
+                charScale * cosmetic.widthScaleX,
+                charScale,
+                charScale * cosmetic.depthScaleZ
+            )
 
-            val tintWeight = if (cosmetic == CharacterCosmetic.FOREST_EXPLORER) 0.0f else 0.14f
+            val tintWeight = when (cosmetic) {
+                CharacterCosmetic.FOREST_EXPLORER -> 0.0f
+                CharacterCosmetic.GUARDIAN_OF_THE_FOREST -> 0.28f
+                else -> 0.16f
+            }
             glbBodyTintScratch[0] = 1f + (hoodieRgb[0] - 1f) * tintWeight
             glbBodyTintScratch[1] = 1f + (hoodieRgb[1] - 1f) * tintWeight
             glbBodyTintScratch[2] = 1f + (hoodieRgb[2] - 1f) * tintWeight
@@ -1283,7 +1285,7 @@ class ForestGLRenderer(
             if (!tree.active || tree.z > 82f) continue
             if (!tree.isDecorativeBorder) {
                 Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, toWorldX(tree.x), 0.02f, tree.z)
+                Matrix.translateM(modelMatrix, 0, toWorldX(tree.x), 0.032f, tree.z)
                 val sx = when (tree.obstacleType) {
                     ObstacleType.LOW_LOG, ObstacleType.HIGH_BRANCH -> 2.1f
                     ObstacleType.FULL_TRUNK -> 1.35f * (tree.trunkRadius / 0.45f).coerceIn(0.8f, 1.4f)
@@ -1292,7 +1294,7 @@ class ForestGLRenderer(
                 drawWithModel(unitQuad)
             } else {
                 Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, toWorldX(tree.x) + 0.4f, 0.02f, tree.z - 0.2f)
+                Matrix.translateM(modelMatrix, 0, toWorldX(tree.x) + 0.4f, 0.032f, tree.z - 0.2f)
                 val s = 2.2f * tree.widthScale
                 Matrix.scaleM(modelMatrix, 0, s, 1f, s * 1.25f)
                 drawWithModel(unitQuad)
@@ -1307,7 +1309,6 @@ class ForestGLRenderer(
         val rimRgb = hexToRgb(theme.accentGlowColor)
         val maxDist = quality.drawDistance
         val maxBorderCount = quality.outerForestCount
-        var borderDrawn = 0
 
         // 1. Playable lane obstacles: FULL_TRUNK (bollards or trees), LOW_LOG (jump!), HIGH_BRANCH (slide!)
         val beaconPrimary = if (theme.sceneryKit == SceneryKit.NEON_CITY) rimRgb else beaconDefaultRgb
@@ -1353,10 +1354,43 @@ class ForestGLRenderer(
 
         val obstacleOuterX = when (theme.sceneryKit) {
             SceneryKit.VILLAGE_LIFE -> 14.8f
+            SceneryKit.SNOW_ALPINE -> 14.8f
             SceneryKit.CITY_URBAN -> 14.0f
             SceneryKit.INDUSTRIAL_ZONE -> 9.6f
             else -> TreeGenerator.VEHICLE_OUTER_EDGE_X
         }
+
+        // Gather visible playable trunks and visible border trees, then stably sort border trees
+        // front-to-back by ascending Z (tie-broken by pool slot) so pool recycling NEVER causes
+        // nearby/midground trees in Stage 8 (Snowbound Road) or any world to blink or disappear.
+        val trees = engine.trees
+        var playableCount = 0
+        var borderCount = 0
+        for (i in trees.indices) {
+            val tree = trees[i]
+            if (!tree.active || tree.z > maxDist || tree.z < -8f) continue
+            if (!tree.isDecorativeBorder) {
+                if (!theme.useRoadObstacles && tree.obstacleType == ObstacleType.FULL_TRUNK) {
+                    if (playableCount < sortedPlayableIndices.size) {
+                        sortedPlayableIndices[playableCount++] = i
+                    }
+                }
+            } else if (drawDecorativeTrees && borderCount < sortedBorderIndices.size) {
+                val zVal = tree.z
+                var pos = borderCount
+                while (pos > 0 && (sortedBorderZ[pos - 1] > zVal ||
+                        (sortedBorderZ[pos - 1] == zVal && sortedBorderIndices[pos - 1] > i))
+                ) {
+                    sortedBorderZ[pos] = sortedBorderZ[pos - 1]
+                    sortedBorderIndices[pos] = sortedBorderIndices[pos - 1]
+                    pos--
+                }
+                sortedBorderZ[pos] = zVal
+                sortedBorderIndices[pos] = i
+                borderCount++
+            }
+        }
+        val visibleBorderCount = borderCount.coerceAtMost(maxBorderCount)
 
         GLES20.glUniform1i(shader.uMode, 0)
         bindPbrTextures(textures.barkAlbedo, textures.barkNormalRough)
@@ -1368,16 +1402,16 @@ class ForestGLRenderer(
         GLES20.glUniform1f(shader.uWetness, effectiveWetness * 0.4f)
         GLES20.glUniform1f(shader.uAlpha, 1f)
 
-        for (tree in engine.trees) {
-            if (!tree.active || tree.z > maxDist) continue
-            if (!tree.isDecorativeBorder && (theme.useRoadObstacles || tree.obstacleType != ObstacleType.FULL_TRUNK)) continue
-            if (tree.isDecorativeBorder && (!drawDecorativeTrees || borderDrawn >= maxBorderCount)) continue
-            if (tree.isDecorativeBorder) borderDrawn++
-            val renderX = if (tree.isDecorativeBorder) {
-                val safeMin = TreeGenerator.minBorderTrunkX(tree.variant, tree.widthScale, obstacleOuterX)
-                if (abs(tree.x) < safeMin) {
-                    if (tree.x < 0f) -safeMin else safeMin
-                } else tree.x
+        for (k in 0 until playableCount) {
+            val tree = trees[sortedPlayableIndices[k]]
+            setTreeTransform(tree.x, tree.z, tree.rotationDeg, tree.swayPhase, tree.widthScale, tree.heightScale)
+            drawWithModel(botanicalForVariant(tree.variant).barkMesh)
+        }
+        for (k in 0 until visibleBorderCount) {
+            val tree = trees[sortedBorderIndices[k]]
+            val safeMin = TreeGenerator.minBorderTrunkX(tree.variant, tree.widthScale, obstacleOuterX)
+            val renderX = if (abs(tree.x) < safeMin) {
+                if (tree.x < 0f) -safeMin else safeMin
             } else tree.x
             setTreeTransform(renderX, tree.z, tree.rotationDeg, tree.swayPhase, tree.widthScale, tree.heightScale)
             drawWithModel(botanicalForVariant(tree.variant).barkMesh)
@@ -1387,21 +1421,26 @@ class ForestGLRenderer(
         bindPbrTextures(textures.foliageAlbedo, textures.foliageNormalRough)
         GLES20.glUniform1f(shader.uRoughnessScale, 0.55f)
         GLES20.glUniform1f(shader.uWetness, effectiveWetness * 0.6f)
-        borderDrawn = 0
 
-        for (tree in engine.trees) {
-            if (!tree.active || tree.z > maxDist) continue
-            if (!tree.isDecorativeBorder && (theme.useRoadObstacles || tree.obstacleType != ObstacleType.FULL_TRUNK)) continue
-            if (tree.isDecorativeBorder && (!drawDecorativeTrees || borderDrawn >= maxBorderCount)) continue
-            if (tree.isDecorativeBorder) borderDrawn++
-            val renderX = if (tree.isDecorativeBorder) {
-                val safeMin = TreeGenerator.minBorderTrunkX(tree.variant, tree.widthScale, obstacleOuterX)
-                if (abs(tree.x) < safeMin) {
-                    if (tree.x < 0f) -safeMin else safeMin
-                } else tree.x
+        for (k in 0 until playableCount) {
+            val tree = trees[sortedPlayableIndices[k]]
+            val baseFol = if (tree.variant == TreeVariant.GNARLED_OAK || tree.variant == TreeVariant.TWIN_TRUNK) foliageSecRgb else foliageRgb
+            val vHue = 0.84f + 0.30f * (sin(tree.swayPhase * 3.7f) * 0.5f + 0.5f)
+            val vCool = 0.90f + 0.18f * (cos(tree.swayPhase * 2.3f) * 0.5f + 0.5f)
+            leafVarScratch[0] = (baseFol[0] * vHue * 0.96f).coerceIn(0.05f, 0.95f)
+            leafVarScratch[1] = (baseFol[1] * vHue * 1.04f).coerceIn(0.08f, 0.96f)
+            leafVarScratch[2] = (baseFol[2] * vCool).coerceIn(0.05f, 0.92f)
+            GLES20.glUniform3fv(shader.uSecondaryColor, 1, leafVarScratch, 0)
+            setTreeTransform(tree.x, tree.z, tree.rotationDeg, tree.swayPhase, tree.widthScale, tree.heightScale)
+            drawWithModel(botanicalForVariant(tree.variant).canopyMesh)
+        }
+        for (k in 0 until visibleBorderCount) {
+            val tree = trees[sortedBorderIndices[k]]
+            val safeMin = TreeGenerator.minBorderTrunkX(tree.variant, tree.widthScale, obstacleOuterX)
+            val renderX = if (abs(tree.x) < safeMin) {
+                if (tree.x < 0f) -safeMin else safeMin
             } else tree.x
             val baseFol = if (tree.variant == TreeVariant.GNARLED_OAK || tree.variant == TreeVariant.TWIN_TRUNK) foliageSecRgb else foliageRgb
-            // Organic per-tree foliage hue/brightness variation (zero allocation)
             val vHue = 0.84f + 0.30f * (sin(tree.swayPhase * 3.7f) * 0.5f + 0.5f)
             val vCool = 0.90f + 0.18f * (cos(tree.swayPhase * 2.3f) * 0.5f + 0.5f)
             leafVarScratch[0] = (baseFol[0] * vHue * 0.96f).coerceIn(0.05f, 0.95f)
@@ -1556,24 +1595,30 @@ class ForestGLRenderer(
                     headStabilize = 0.28f
                 }
                 snap.isJumping -> {
-                    if (jumpAnimClock < 0.24f) {
+                    val startClip = glbChar.resolveClip("jump_start")
+                    val loopClip = glbChar.resolveClip("jump_loop")
+                    if (startClip == loopClip) {
                         role = "jump_start"
-                        clipTime = 0.26f + jumpAnimClock * 1.45f
+                        clipTime = jumpAnimClock * 1.15f
+                        clipLoop = false
+                    } else if (jumpAnimClock < 0.16f) {
+                        role = "jump_start"
+                        clipTime = 0.24f + jumpAnimClock * 1.6f
                         clipLoop = false
                     } else {
                         role = "jump_loop"
-                        clipTime = jumpAnimClock - 0.24f
+                        clipTime = jumpAnimClock - 0.16f
                         clipLoop = true
                     }
-                    crossfade = 0.11f
+                    crossfade = 0.09f
                     isGroundedClip = false
                     headStabilize = 0.30f
                 }
                 snap.landingProgress > 0.02f -> {
                     role = "jump_land"
-                    clipTime = landAnimClock * 1.8f
+                    clipTime = landAnimClock * 2.0f
                     clipLoop = false
-                    crossfade = 0.09f
+                    crossfade = 0.08f
                     isGroundedClip = true
                     headStabilize = 0.35f
                 }
@@ -1614,9 +1659,18 @@ class ForestGLRenderer(
             Matrix.translateM(runnerBaseMatrix, 0, toWorldX(snap.x), groundedY, 0f)
             Matrix.rotateM(runnerBaseMatrix, 0, smoothTurnYaw * 0.75f, 0f, 1f, 0f)
             Matrix.rotateM(runnerBaseMatrix, 0, smoothTurnBank * 0.65f, 0f, 0f, 1f)
-            Matrix.scaleM(runnerBaseMatrix, 0, charScale, charScale, charScale)
+            Matrix.scaleM(
+                runnerBaseMatrix, 0,
+                charScale * cosmetic.widthScaleX,
+                charScale,
+                charScale * cosmetic.depthScaleZ
+            )
 
-            val tintWeight = if (cosmetic == CharacterCosmetic.FOREST_EXPLORER) 0.0f else 0.16f
+            val tintWeight = when (cosmetic) {
+                CharacterCosmetic.FOREST_EXPLORER -> 0.0f
+                CharacterCosmetic.GUARDIAN_OF_THE_FOREST -> 0.28f
+                else -> 0.16f
+            }
             glbBodyTintScratch[0] = 1f + (hoodieRgb[0] - 1f) * tintWeight
             glbBodyTintScratch[1] = 1f + (hoodieRgb[1] - 1f) * tintWeight
             glbBodyTintScratch[2] = 1f + (hoodieRgb[2] - 1f) * tintWeight
@@ -1820,165 +1874,6 @@ class ForestGLRenderer(
 
         // Smooth oval ankle joint connecting trouser cuff seamlessly into running shoe
         drawJointOval(legHipMatrix, 0f, -YoungRunnerKinematics.SHIN_LEN + 0.025f, 0.006f, 0.038f, 0.036f, 0.042f)
-    }
-
-    private fun renderRunnerEffects(
-        snap: PlayerRenderSnapshot,
-        cosmetic: CharacterCosmetic,
-        effect: RunnerEffect
-    ) {
-        if (snap.isDying) {
-            trailInitialized = false
-            return
-        }
-        val showEffect = effect != RunnerEffect.NONE || cosmetic.level >= 5
-        if (!showEffect) {
-            trailInitialized = false
-            return
-        }
-
-        val worldX = toWorldX(snap.x)
-        val anchorY = if (snap.isSliding) 0.20f else (snap.y + 0.34f)
-        val startZ = -0.24f
-        val moveSpeed = if (snap.isIdle) 4.2f else snap.forwardSpeed.coerceAtLeast(6.5f)
-        val dt = lastFrameDt.coerceIn(0f, 0.05f)
-
-        // Reset history on first activation or sudden teleport/restart so no streak snaps across lanes
-        if (!trailInitialized || abs(worldX - trailHistX[0]) > 2.4f) {
-            for (i in 0 until trailSampleCount) {
-                trailHistX[i] = worldX
-                trailHistY[i] = anchorY
-                trailHistZ[i] = startZ - i * 0.32f
-            }
-            trailSampleTimer = 0f
-            trailInitialized = true
-        } else {
-            val dz = moveSpeed * dt
-            for (i in 1 until trailSampleCount) {
-                trailHistZ[i] -= dz
-            }
-            trailHistX[0] = worldX
-            trailHistY[0] = anchorY
-            trailHistZ[0] = startZ
-
-            trailSampleTimer += dt
-            if (trailSampleTimer >= 0.028f) {
-                trailSampleTimer = 0f
-                for (i in trailSampleCount - 1 downTo 1) {
-                    trailHistX[i] = trailHistX[i - 1]
-                    trailHistY[i] = trailHistY[i - 1]
-                    trailHistZ[i] = trailHistZ[i - 1]
-                }
-            }
-        }
-
-        val primaryRgb = if (effect != RunnerEffect.NONE) hexToRgb(effect.primaryHex) else hexToRgb(cosmetic.lanternHex)
-        val secondaryRgb = if (effect != RunnerEffect.NONE) hexToRgb(effect.secondaryHex) else hexToRgb(cosmetic.scarfHex)
-        val ribbonWidth = when (effect) {
-            RunnerEffect.SHADOW_TRAIL -> 0.62f
-            RunnerEffect.CYBER_SPARKS -> 0.34f
-            RunnerEffect.GUARDIAN_AURA -> 0.56f
-            RunnerEffect.EMERALD_FIREFLIES -> 0.44f
-            RunnerEffect.NONE -> 0.38f
-        }
-        val baseAlpha = when (effect) {
-            RunnerEffect.SHADOW_TRAIL -> 0.28f
-            RunnerEffect.CYBER_SPARKS -> 0.36f
-            RunnerEffect.GUARDIAN_AURA -> 0.34f
-            RunnerEffect.EMERALD_FIREFLIES -> 0.30f
-            RunnerEffect.NONE -> 0.24f
-        }
-
-        // Additive blend gives a smooth luminous glow without harsh overlapping seams
-        GLES20.glBlendFuncSeparate(
-            GLES20.GL_SRC_ALPHA,
-            GLES20.GL_ONE,
-            GLES20.GL_ONE,
-            GLES20.GL_ONE_MINUS_SRC_ALPHA
-        )
-        GLES20.glUniform1i(shader.uMode, 4)
-
-        // 1. Subtle tapered glowing ribbon trailing behind the runner (follows jumps, slides & lane shifts)
-        for (i in 1 until trailSampleCount) {
-            val t = i.toFloat() / (trailSampleCount - 1).toFloat()
-            val fade = (1f - t) * (1f - t)
-            if (fade <= 0.02f) continue
-
-            val x0 = trailHistX[i - 1]
-            val y0 = trailHistY[i - 1]
-            val z0 = trailHistZ[i - 1]
-            val x1 = trailHistX[i]
-            val y1 = trailHistY[i]
-            val z1 = trailHistZ[i]
-
-            val midX = (x0 + x1) * 0.5f
-            val midY = (y0 + y1) * 0.5f
-            val midZ = (z0 + z1) * 0.5f
-            val dx = x0 - x1
-            val dz = z0 - z1
-            val segLen = kotlin.math.sqrt(dx * dx + dz * dz).coerceIn(0.32f, 1.35f) * 1.48f
-            val yawDeg = Math.toDegrees(kotlin.math.atan2(dx.toDouble(), dz.toDouble())).toFloat()
-            val taper = 1f - t * 0.62f
-
-            // Outer soft glow ribbon in secondary color
-            GLES20.glUniform3fv(shader.uPrimaryColor, 1, secondaryRgb, 0)
-            GLES20.glUniform1f(shader.uAlpha, baseAlpha * 0.52f * fade)
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, midX, midY, midZ)
-            Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
-            Matrix.scaleM(modelMatrix, 0, ribbonWidth * taper * 1.45f, 1f, segLen)
-            drawWithModel(unitQuad)
-
-            // Slim core ribbon in primary color
-            GLES20.glUniform3fv(shader.uPrimaryColor, 1, primaryRgb, 0)
-            GLES20.glUniform1f(shader.uAlpha, baseAlpha * fade)
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, midX, midY + 0.01f, midZ)
-            Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
-            Matrix.scaleM(modelMatrix, 0, ribbonWidth * taper * 0.72f, 1f, segLen)
-            drawWithModel(unitQuad)
-
-            // Gentle ground-level glow wash beneath the trail so it grounds naturally on the road
-            if (i <= 6) {
-                GLES20.glUniform1f(shader.uAlpha, baseAlpha * 0.36f * fade)
-                Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, midX, 0.036f, midZ)
-                Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
-                Matrix.scaleM(modelMatrix, 0, ribbonWidth * taper * 1.15f, 1f, segLen * 1.05f)
-                drawWithModel(unitQuad)
-            }
-        }
-
-        // 2. Occasional sleek ground-level speed streaks (active only during running/moving)
-        if (!snap.isIdle) {
-            val streakRate = (0.48f + (moveSpeed / 36f)).coerceIn(0.60f, 1.25f)
-            val streakCount = if (effect == RunnerEffect.CYBER_SPARKS) 4 else 3
-            for (s in 0 until streakCount) {
-                val cycle = (animTime * streakRate + trailStreakSeeds[s]) % 1f
-                if (cycle > 0.44f) continue
-                val u = cycle / 0.44f
-                val smoothAlpha = sin(u * Math.PI.toFloat())
-                val streakX = worldX + trailStreakOffsets[s] - snap.lateralVelocity * 0.018f
-                val streakZ = -0.55f - u * 4.8f
-                val streakLen = trailStreakLengths[s] * (0.85f + 0.25f * smoothAlpha)
-                val rgb = if (s % 2 == 0) primaryRgb else secondaryRgb
-
-                GLES20.glUniform3fv(shader.uPrimaryColor, 1, rgb, 0)
-                GLES20.glUniform1f(shader.uAlpha, 0.26f * smoothAlpha)
-                Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, streakX, 0.044f, streakZ)
-                Matrix.scaleM(modelMatrix, 0, 0.075f, 1f, streakLen)
-                drawWithModel(unitQuad)
-            }
-        }
-
-        // Restore standard alpha blending for coin bursts and weather particles
-        GLES20.glBlendFuncSeparate(
-            GLES20.GL_SRC_ALPHA,
-            GLES20.GL_ONE_MINUS_SRC_ALPHA,
-            GLES20.GL_ONE,
-            GLES20.GL_ONE_MINUS_SRC_ALPHA
-        )
     }
 
     private fun renderCoinBursts() {

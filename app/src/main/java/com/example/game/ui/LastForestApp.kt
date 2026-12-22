@@ -61,13 +61,23 @@ fun LastForestApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(activeTheme.skyTopColor),
-                                Color(activeTheme.fogColor),
-                                Color(activeTheme.groundPrimaryColor)
+                        if (uiState.activeOverlay == MenuOverlay.SHOWROOM) {
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(0xFF0A1426),
+                                    Color(0xFF14242C),
+                                    Color(0xFF1D332B)
+                                )
                             )
-                        )
+                        } else {
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(activeTheme.skyTopColor),
+                                    Color(activeTheme.fogColor),
+                                    Color(activeTheme.groundPrimaryColor)
+                                )
+                            )
+                        }
                     )
             )
         } else {
@@ -98,80 +108,84 @@ fun LastForestApp(
             )
         }
 
-        when (uiState.phase) {
-            GamePhase.LOADING -> Unit
+        // Only compose base phase UI when no full-screen overlay is open so Home/Gameplay buttons
+        // and text NEVER show through behind Characters, Worlds, Settings, or History overlays.
+        if (uiState.activeOverlay == MenuOverlay.NONE) {
+            when (uiState.phase) {
+                GamePhase.LOADING -> Unit
 
-            GamePhase.ONBOARDING -> {
-                OnboardingScreen(
-                    isGyroAvailable = uiState.isGyroAvailable,
-                    liveGyroTilt = uiState.liveGyroTilt,
-                    calibrationBanner = uiState.calibrationBannerMessage,
-                    onRecalibrateGyro = { viewModel.recalibrateGyroscope() },
-                    onControlPreviewSelected = { viewModel.setControlMode(it) },
-                    onStart = { name, mode -> viewModel.submitOnboardingName(name, mode) }
-                )
-            }
+                GamePhase.ONBOARDING -> {
+                    OnboardingScreen(
+                        isGyroAvailable = uiState.isGyroAvailable,
+                        liveGyroTilt = uiState.liveGyroTilt,
+                        calibrationBanner = uiState.calibrationBannerMessage,
+                        onRecalibrateGyro = { viewModel.recalibrateGyroscope() },
+                        onControlPreviewSelected = { viewModel.setControlMode(it) },
+                        onStart = { name, mode -> viewModel.submitOnboardingName(name, mode) }
+                    )
+                }
 
-            GamePhase.HOME -> {
-                HomeScreen(
-                    profile = profile,
-                    isGyroAvailable = uiState.isGyroAvailable,
-                    liveGyroTilt = uiState.liveGyroTilt,
-                    isGyroTestingOpen = uiState.isGyroTestingOpen,
-                    calibrationBanner = uiState.calibrationBannerMessage,
-                    onSelectControlMode = { viewModel.setControlMode(it) },
-                    onToggleGyroTest = { viewModel.setGyroTestingOpen(it) },
-                    onRecalibrateGyro = { viewModel.recalibrateGyroscope() },
-                    onGyroSensitivityChange = { viewModel.setGyroSensitivity(it) },
-                    onCycleWeather = { viewModel.cycleWeatherMode() },
-                    onCycleTimeOfDay = { viewModel.cycleTimeOfDayMode() },
-                    onToggleAudioMode = { viewModel.toggleAudioMode() },
-                    onPlayClick = { viewModel.startRun() },
-                    onCharactersClick = { viewModel.openShowroom() },
-                    onThemesClick = { viewModel.openOverlay(MenuOverlay.THEMES, shopTab = 0) },
-                    onHistoryClick = { viewModel.openOverlay(MenuOverlay.HISTORY_STATS) },
-                    onSettingsClick = { viewModel.openOverlay(MenuOverlay.SETTINGS) }
-                )
-            }
+                GamePhase.HOME -> {
+                    HomeScreen(
+                        profile = profile,
+                        isGyroAvailable = uiState.isGyroAvailable,
+                        liveGyroTilt = uiState.liveGyroTilt,
+                        isGyroTestingOpen = uiState.isGyroTestingOpen,
+                        calibrationBanner = uiState.calibrationBannerMessage,
+                        onSelectControlMode = { viewModel.setControlMode(it) },
+                        onToggleGyroTest = { viewModel.setGyroTestingOpen(it) },
+                        onRecalibrateGyro = { viewModel.recalibrateGyroscope() },
+                        onGyroSensitivityChange = { viewModel.setGyroSensitivity(it) },
+                        onCycleWeather = { viewModel.cycleWeatherMode() },
+                        onCycleTimeOfDay = { viewModel.cycleTimeOfDayMode() },
+                        onToggleAudioMode = { viewModel.toggleAudioMode() },
+                        onPlayClick = { viewModel.startRun() },
+                        onCharactersClick = { viewModel.openShowroom() },
+                        onThemesClick = { viewModel.openOverlay(MenuOverlay.THEMES, shopTab = 0) },
+                        onHistoryClick = { viewModel.openOverlay(MenuOverlay.HISTORY_STATS) },
+                        onSettingsClick = { viewModel.openOverlay(MenuOverlay.SETTINGS) }
+                    )
+                }
 
-            GamePhase.PLAYING,
-            GamePhase.PAUSED,
-            GamePhase.DYING,
-            GamePhase.GAME_OVER -> {
-                GameplayScreen(
-                    phase = uiState.phase,
-                    liveScore = uiState.liveScore,
-                    liveCoins = uiState.liveCoins,
-                    liveDistanceMeters = uiState.liveDistanceMeters,
-                    currentStage = uiState.currentStage,
-                    speedBannerText = uiState.speedBannerText,
-                    profile = profile,
-                    isGyroAvailable = uiState.isGyroAvailable,
-                    liveGyroTilt = uiState.liveGyroTilt,
-                    lastRunSummary = uiState.lastRunSummary,
-                    glRenderer = viewModel.glRenderer,
-                    onLeftHoldChanged = { viewModel.setLeftPressed(it) },
-                    onRightHoldChanged = { viewModel.setRightPressed(it) },
-                    onSwipeLeft = { viewModel.stepLaneLeft() },
-                    onSwipeRight = { viewModel.stepLaneRight() },
-                    onJumpClick = { viewModel.triggerJump() },
-                    onSlideClick = { viewModel.triggerSlide() },
-                    onPauseClick = { viewModel.pauseGame() },
-                    onResumeClick = { viewModel.resumeGame() },
-                    onRestartClick = { viewModel.startRun() },
-                    onCloseGameOver = { viewModel.returnHome(activity) },
-                    onSettingsClick = { viewModel.openOverlay(MenuOverlay.SETTINGS) },
-                    onHistoryClick = { viewModel.openOverlay(MenuOverlay.HISTORY_STATS) },
-                    onHomeClick = { viewModel.returnHome(activity) },
-                    onToggleSound = { viewModel.toggleQuickSound() },
-                    onToggleAudioMode = { viewModel.toggleAudioMode() },
-                    onCycleWeather = { viewModel.cycleWeatherMode() }
-                )
+                GamePhase.PLAYING,
+                GamePhase.PAUSED,
+                GamePhase.DYING,
+                GamePhase.GAME_OVER -> {
+                    GameplayScreen(
+                        phase = uiState.phase,
+                        liveScore = uiState.liveScore,
+                        liveCoins = uiState.liveCoins,
+                        liveDistanceMeters = uiState.liveDistanceMeters,
+                        currentStage = uiState.currentStage,
+                        speedBannerText = uiState.speedBannerText,
+                        profile = profile,
+                        isGyroAvailable = uiState.isGyroAvailable,
+                        liveGyroTilt = uiState.liveGyroTilt,
+                        lastRunSummary = uiState.lastRunSummary,
+                        glRenderer = viewModel.glRenderer,
+                        onLeftHoldChanged = { viewModel.setLeftPressed(it) },
+                        onRightHoldChanged = { viewModel.setRightPressed(it) },
+                        onSwipeLeft = { viewModel.stepLaneLeft() },
+                        onSwipeRight = { viewModel.stepLaneRight() },
+                        onJumpClick = { viewModel.triggerJump() },
+                        onSlideClick = { viewModel.triggerSlide() },
+                        onPauseClick = { viewModel.pauseGame() },
+                        onResumeClick = { viewModel.resumeGame() },
+                        onRestartClick = { viewModel.startRun() },
+                        onCloseGameOver = { viewModel.returnHome(activity) },
+                        onSettingsClick = { viewModel.openOverlay(MenuOverlay.SETTINGS) },
+                        onHistoryClick = { viewModel.openOverlay(MenuOverlay.HISTORY_STATS) },
+                        onHomeClick = { viewModel.returnHome(activity) },
+                        onToggleSound = { viewModel.toggleQuickSound() },
+                        onToggleAudioMode = { viewModel.toggleAudioMode() },
+                        onCycleWeather = { viewModel.cycleWeatherMode() }
+                    )
+                }
             }
         }
 
         AnimatedVisibility(
-            visible = uiState.phase == GamePhase.LOADING,
+            visible = uiState.phase == GamePhase.LOADING && uiState.activeOverlay == MenuOverlay.NONE,
             enter = EnterTransition.None,
             exit = fadeOut(animationSpec = tween(durationMillis = 260))
         ) {
@@ -203,6 +217,7 @@ fun LastForestApp(
                     initialTab = uiState.shopInitialTab,
                     shopMessage = uiState.shopMessage,
                     onSelectOrBuyTheme = { viewModel.selectOrBuyTheme(it) },
+                    onPlayWorld = { viewModel.playWorld(it) },
                     onSelectOrBuyCosmetic = { viewModel.selectOrBuyCosmetic(it) },
                     onSelectOrBuyEffect = { viewModel.selectOrBuyEffect(it) },
                     onOpenShowroom = { cosmetic -> viewModel.openShowroom(cosmetic) },

@@ -81,7 +81,7 @@ class TreeGenerator(
         }
 
         // Inviting starter coin trail straight down center lane
-        spawnCoinLine(LANE_XS[1], startZ = 18f, count = 5, spacing = 2.6f, baseY = 0.72f)
+        spawnCoinLine(LANE_XS[1], startZ = 18f, count = 5, spacing = 2.6f, baseY = 0.62f)
         // Friendly first waves
         spawnPlayableWaveAt(z = 48f, elapsedSeconds = 0f, score = 0)
         spawnPlayableWaveAt(z = 74f, elapsedSeconds = 0f, score = 0)
@@ -168,7 +168,7 @@ class TreeGenerator(
             if (obstacleType == ObstacleType.LOW_LOG && random.nextFloat() < 0.72f) {
                 spawnCoinArcOverLog(laneX, z + zOffset)
             } else if (obstacleType == ObstacleType.HIGH_BRANCH && random.nextFloat() < 0.65f) {
-                spawnCoinLine(laneX, startZ = z + zOffset - 2.2f, count = 3, spacing = 2.2f, baseY = 0.42f)
+                spawnCoinLine(laneX, startZ = z + zOffset - 2.2f, count = 3, spacing = 2.2f, baseY = 0.36f)
             }
         }
 
@@ -179,7 +179,7 @@ class TreeGenerator(
                 startZ = z - 4.0f,
                 count = 4,
                 spacing = 2.5f,
-                baseY = 0.72f
+                baseY = 0.62f
             )
         }
     }
@@ -227,7 +227,7 @@ class TreeGenerator(
 
     private fun spawnCoinArcOverLog(x: Float, centerZ: Float) {
         val offsetsZ = floatArrayOf(-3.2f, -1.6f, 0f, 1.6f, 3.2f)
-        val heightsY = floatArrayOf(0.85f, 1.48f, 1.85f, 1.48f, 0.85f)
+        val heightsY = floatArrayOf(0.72f, 1.12f, 1.36f, 1.12f, 0.72f)
         for (i in offsetsZ.indices) {
             val coin = acquireFreeCoin() ?: return
             coin.active = true

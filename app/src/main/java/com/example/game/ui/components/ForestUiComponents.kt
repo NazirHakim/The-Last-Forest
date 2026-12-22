@@ -227,154 +227,206 @@ fun WandererLevelPreview(
     modifier: Modifier = Modifier
 ) {
     val jacket = Color(cosmetic.cloakHex)
-    val pack = Color(cosmetic.scarfHex)
-    val aura = Color(cosmetic.lanternHex)
+    val accent = Color(cosmetic.scarfHex)
+    val highlight = Color(cosmetic.lanternHex)
+    val skinColor = when (cosmetic) {
+        CharacterCosmetic.NIGHT_WANDERER -> Color(0xFFE0B294)
+        CharacterCosmetic.FOREST_SURVIVOR -> Color(0xFFDAA88A)
+        else -> Color(0xFFD2A384)
+    }
+    val hairColor = when (cosmetic) {
+        CharacterCosmetic.NIGHT_WANDERER -> Color(0xFF422719)
+        CharacterCosmetic.SHADOW_RUNNER -> Color(0xFF1B1D24)
+        CharacterCosmetic.FOREST_SURVIVOR -> Color(0xFF5A251E)
+        CharacterCosmetic.GUARDIAN_OF_THE_FOREST -> Color(0xFF231E18)
+        CharacterCosmetic.FOREST_EXPLORER -> Color(0xFF28201B)
+    }
+    val isFemale = cosmetic == CharacterCosmetic.NIGHT_WANDERER || cosmetic == CharacterCosmetic.FOREST_SURVIVOR
+    val isGuardian = cosmetic == CharacterCosmetic.GUARDIAN_OF_THE_FOREST
+    val trouserColor = when (cosmetic) {
+        CharacterCosmetic.SHADOW_RUNNER -> Color(0xFF1E2630)
+        CharacterCosmetic.GUARDIAN_OF_THE_FOREST -> Color(0xFF162C22)
+        else -> Color(0xFF262A30)
+    }
+    val bootColor = when (cosmetic) {
+        CharacterCosmetic.GUARDIAN_OF_THE_FOREST -> Color(0xFF4A3422)
+        CharacterCosmetic.NIGHT_WANDERER -> Color(0xFF5B4736)
+        else -> Color(0xFF8C877E)
+    }
 
     Canvas(modifier = modifier.size(56.dp)) {
         val w = size.width
         val h = size.height
 
-        if (cosmetic.hasGuardianHalo) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(aura.copy(alpha = 0.28f), Color.Transparent),
-                    center = Offset(w * 0.5f, h * 0.50f),
-                    radius = w * 0.46f
-                ),
-                radius = w * 0.46f,
-                center = Offset(w * 0.5f, h * 0.50f)
-            )
-            drawCircle(
-                color = aura.copy(alpha = 0.65f),
-                radius = w * 0.40f,
-                center = Offset(w * 0.5f, h * 0.50f),
-                style = Stroke(width = 1.8f)
-            )
-        }
-
+        // Subtle flowing scarf behind shoulders
         if (cosmetic.hasScarfAttachment) {
             val scarf = Path().apply {
-                moveTo(w * 0.50f, h * 0.34f)
-                quadraticTo(w * 0.72f, h * 0.38f, w * 0.86f, h * 0.47f)
-                quadraticTo(w * 0.74f, h * 0.54f, w * 0.48f, h * 0.42f)
+                moveTo(w * 0.52f, h * 0.34f)
+                quadraticTo(w * 0.74f, h * 0.38f, w * 0.87f, h * 0.46f)
+                quadraticTo(w * 0.74f, h * 0.54f, w * 0.48f, h * 0.43f)
                 close()
             }
-            drawPath(scarf, color = pack)
+            drawPath(scarf, color = accent)
         }
 
-        // Legs & lofted trail running shoes
-        val trousers = Path().apply {
-            moveTo(w * 0.40f, h * 0.58f)
-            lineTo(w * 0.60f, h * 0.58f)
-            lineTo(w * 0.63f, h * 0.84f)
-            lineTo(w * 0.54f, h * 0.84f)
-            lineTo(w * 0.50f, h * 0.65f)
-            lineTo(w * 0.46f, h * 0.65f)
-            lineTo(w * 0.42f, h * 0.84f)
-            lineTo(w * 0.35f, h * 0.84f)
+        // Athletic legs with balanced thigh-to-calf shape & trail boots
+        val hipHalf = when {
+            isGuardian -> 0.145f
+            isFemale -> 0.132f
+            else -> 0.125f
+        }
+        val ankleHalf = if (isGuardian) 0.125f else 0.112f
+        val leftLeg = Path().apply {
+            moveTo(w * (0.50f - hipHalf), h * 0.58f)
+            lineTo(w * 0.492f, h * 0.58f)
+            lineTo(w * 0.468f, h * 0.84f)
+            lineTo(w * (0.50f - ankleHalf - 0.048f), h * 0.84f)
             close()
         }
-        drawPath(trousers, color = Color(0xFF262A30))
+        val rightLeg = Path().apply {
+            moveTo(w * 0.508f, h * 0.58f)
+            lineTo(w * (0.50f + hipHalf), h * 0.58f)
+            lineTo(w * (0.50f + ankleHalf + 0.048f), h * 0.84f)
+            lineTo(w * 0.532f, h * 0.84f)
+            close()
+        }
+        drawPath(leftLeg, color = trouserColor)
+        drawPath(rightLeg, color = trouserColor)
+
+        // Sturdy trail boots
         drawRoundRect(
-            color = Color(0xFF9C988E),
-            topLeft = Offset(w * 0.33f, h * 0.83f),
-            size = Size(w * 0.11f, h * 0.07f),
-            cornerRadius = CornerRadius(5f, 5f)
+            color = bootColor,
+            topLeft = Offset(w * (0.50f - ankleHalf - 0.068f), h * 0.825f),
+            size = Size(w * 0.142f, h * 0.085f),
+            cornerRadius = CornerRadius(6f, 6f)
         )
         drawRoundRect(
-            color = Color(0xFF9C988E),
-            topLeft = Offset(w * 0.53f, h * 0.83f),
-            size = Size(w * 0.12f, h * 0.07f),
-            cornerRadius = CornerRadius(5f, 5f)
+            color = bootColor,
+            topLeft = Offset(w * 0.526f, h * 0.825f),
+            size = Size(w * 0.142f, h * 0.085f),
+            cornerRadius = CornerRadius(6f, 6f)
         )
 
-        // Tailored jacket torso & contoured sleeves
+        // Balanced athletic torso & arms (no stick-thin silhouettes)
+        val shoulderHalf = when {
+            isGuardian -> 0.22f
+            isFemale -> 0.19f
+            else -> 0.205f
+        }
+        val waistHalf = when {
+            isGuardian -> 0.142f
+            isFemale -> 0.122f
+            else -> 0.132f
+        }
         val torso = Path().apply {
-            moveTo(w * 0.43f, h * 0.30f)
-            lineTo(w * 0.57f, h * 0.30f)
-            quadraticTo(w * 0.69f, h * 0.32f, w * 0.71f, h * 0.44f)
-            lineTo(w * 0.68f, h * 0.57f)
-            lineTo(w * 0.62f, h * 0.56f)
-            lineTo(w * 0.62f, h * 0.42f)
-            lineTo(w * 0.60f, h * 0.61f)
-            lineTo(w * 0.40f, h * 0.61f)
-            lineTo(w * 0.38f, h * 0.42f)
-            lineTo(w * 0.37f, h * 0.56f)
-            lineTo(w * 0.31f, h * 0.57f)
-            lineTo(w * 0.29f, h * 0.44f)
-            quadraticTo(w * 0.31f, h * 0.32f, w * 0.43f, h * 0.30f)
+            moveTo(w * 0.42f, h * 0.305f)
+            lineTo(w * 0.58f, h * 0.305f)
+            quadraticTo(w * (0.50f + shoulderHalf), h * 0.315f, w * (0.50f + shoulderHalf + 0.04f), h * 0.44f)
+            lineTo(w * 0.725f, h * 0.575f)
+            lineTo(w * 0.65f, h * 0.58f)
+            lineTo(w * (0.50f + waistHalf + 0.02f), h * 0.44f)
+            lineTo(w * (0.50f + waistHalf), h * 0.605f)
+            lineTo(w * (0.50f - waistHalf), h * 0.605f)
+            lineTo(w * (0.50f - waistHalf - 0.02f), h * 0.44f)
+            lineTo(w * 0.35f, h * 0.58f)
+            lineTo(w * 0.275f, h * 0.575f)
+            lineTo(w * (0.50f - shoulderHalf - 0.04f), h * 0.44f)
+            quadraticTo(w * (0.50f - shoulderHalf), h * 0.315f, w * 0.42f, h * 0.305f)
             close()
         }
         drawPath(torso, color = jacket)
-        drawPath(torso, color = aura.copy(alpha = 0.42f), style = Stroke(width = 1.2f))
+        drawPath(torso, color = highlight.copy(alpha = 0.44f), style = Stroke(width = 1.2f))
 
-        // Visible hands & wrists
-        drawCircle(color = Color(0xFFD2A384), radius = w * 0.032f, center = Offset(w * 0.335f, h * 0.585f))
-        drawCircle(color = Color(0xFFD2A384), radius = w * 0.032f, center = Offset(w * 0.655f, h * 0.585f))
-
-        // Visible neck, ears, head & sculpted layered hair
+        // Belt & waist definition for realistic proportions
         drawRoundRect(
-            color = Color(0xFFC8997B),
-            topLeft = Offset(w * 0.46f, h * 0.255f),
-            size = Size(w * 0.08f, h * 0.055f),
+            color = if (isGuardian) accent.copy(alpha = 0.90f) else Color(0xFF1A1D21),
+            topLeft = Offset(w * (0.50f - waistHalf), h * 0.555f),
+            size = Size(w * (waistHalf * 2f), h * 0.036f),
+            cornerRadius = CornerRadius(3f, 3f)
+        )
+
+        // Cohesive ranger mantle & diagonal strap for Forest Guardian (Level 5)
+        if (isGuardian) {
+            val mantle = Path().apply {
+                moveTo(w * 0.26f, h * 0.335f)
+                quadraticTo(w * 0.50f, h * 0.285f, w * 0.74f, h * 0.335f)
+                lineTo(w * 0.68f, h * 0.42f)
+                quadraticTo(w * 0.50f, h * 0.37f, w * 0.32f, h * 0.42f)
+                close()
+            }
+            drawPath(mantle, color = Color(0xFF112C20))
+            drawLine(
+                color = accent,
+                start = Offset(w * 0.36f, h * 0.32f),
+                end = Offset(w * 0.62f, h * 0.56f),
+                strokeWidth = 2.6f
+            )
+        } else {
+            // Subtle center seam / zipper trim
+            drawLine(
+                color = accent.copy(alpha = 0.78f),
+                start = Offset(w * 0.50f, h * 0.315f),
+                end = Offset(w * 0.50f, h * 0.56f),
+                strokeWidth = 1.8f
+            )
+        }
+
+        // Hands
+        drawCircle(color = skinColor, radius = w * 0.038f, center = Offset(w * 0.315f, h * 0.588f))
+        drawCircle(color = skinColor, radius = w * 0.038f, center = Offset(w * 0.685f, h * 0.588f))
+
+        // Neck, ears & head (scaled to harmonious proportions)
+        drawRoundRect(
+            color = skinColor.copy(alpha = 0.92f),
+            topLeft = Offset(w * 0.455f, h * 0.255f),
+            size = Size(w * 0.09f, h * 0.06f),
             cornerRadius = CornerRadius(4f, 4f)
         )
-        drawCircle(color = Color(0xFFC8997B), radius = w * 0.022f, center = Offset(w * 0.405f, h * 0.20f))
-        drawCircle(color = Color(0xFFC8997B), radius = w * 0.022f, center = Offset(w * 0.595f, h * 0.20f))
-        drawCircle(color = Color(0xFFD2A384), radius = w * 0.088f, center = Offset(w * 0.50f, h * 0.195f))
+        drawCircle(color = skinColor.copy(alpha = 0.92f), radius = w * 0.023f, center = Offset(w * 0.402f, h * 0.20f))
+        drawCircle(color = skinColor.copy(alpha = 0.92f), radius = w * 0.023f, center = Offset(w * 0.598f, h * 0.20f))
+        drawCircle(color = skinColor, radius = w * 0.094f, center = Offset(w * 0.50f, h * 0.194f))
 
+        // Hair behind shoulders for female runners ONLY (Forest Guardian uses crisp short male ranger hair)
+        if (isFemale) {
+            val backHair = Path().apply {
+                moveTo(w * 0.39f, h * 0.17f)
+                quadraticTo(w * 0.36f, h * 0.29f, w * 0.40f, h * 0.34f)
+                lineTo(w * 0.60f, h * 0.34f)
+                quadraticTo(w * 0.64f, h * 0.29f, w * 0.61f, h * 0.17f)
+                close()
+            }
+            drawPath(backHair, color = hairColor)
+        }
+
+        // Top sculpted hair per character
         val hair = Path().apply {
-            moveTo(w * 0.412f, h * 0.21f)
-            quadraticTo(w * 0.405f, h * 0.09f, w * 0.50f, h * 0.085f)
-            quadraticTo(w * 0.595f, h * 0.09f, w * 0.588f, h * 0.21f)
-            quadraticTo(w * 0.55f, h * 0.245f, w * 0.50f, h * 0.252f)
-            quadraticTo(w * 0.45f, h * 0.245f, w * 0.412f, h * 0.21f)
-            close()
+            if (isFemale) {
+                moveTo(w * 0.404f, h * 0.21f)
+                quadraticTo(w * 0.395f, h * 0.085f, w * 0.50f, h * 0.08f)
+                quadraticTo(w * 0.605f, h * 0.085f, w * 0.596f, h * 0.21f)
+                quadraticTo(w * 0.555f, h * 0.15f, w * 0.50f, h * 0.145f)
+                quadraticTo(w * 0.445f, h * 0.15f, w * 0.404f, h * 0.21f)
+                close()
+            } else {
+                // Short athletic/ranger haircut for Forest Explorer, Leo, and Forest Guardian
+                moveTo(w * 0.405f, h * 0.198f)
+                quadraticTo(w * 0.402f, h * 0.085f, w * 0.50f, h * 0.08f)
+                quadraticTo(w * 0.598f, h * 0.085f, w * 0.595f, h * 0.198f)
+                quadraticTo(w * 0.548f, h * 0.142f, w * 0.50f, h * 0.138f)
+                quadraticTo(w * 0.452f, h * 0.142f, w * 0.405f, h * 0.198f)
+                close()
+            }
         }
-        drawPath(hair, color = Color(0xFF28201B))
+        drawPath(hair, color = hairColor)
 
-        // Draped folded-back trail hood at collar
-        val hoodCollar = Path().apply {
-            moveTo(w * 0.41f, h * 0.305f)
-            quadraticTo(w * 0.50f, h * 0.27f, w * 0.59f, h * 0.305f)
-            quadraticTo(w * 0.56f, h * 0.355f, w * 0.50f, h * 0.358f)
-            quadraticTo(w * 0.44f, h * 0.355f, w * 0.41f, h * 0.305f)
-            close()
-        }
-        drawPath(hoodCollar, color = jacket.copy(alpha = 0.92f))
-        drawPath(hoodCollar, color = Color.White.copy(alpha = 0.22f), style = Stroke(width = 1.0f))
-
-        // Ergonomic trail backpack with storm flap, twin straps & brass buckles
-        drawRoundRect(
-            color = pack,
-            topLeft = Offset(w * 0.385f, h * 0.365f),
-            size = Size(w * 0.23f, h * 0.22f),
-            cornerRadius = CornerRadius(7f, 7f)
-        )
-        drawRoundRect(
-            color = pack.copy(alpha = 0.85f),
-            topLeft = Offset(w * 0.39f, h * 0.345f),
-            size = Size(w * 0.22f, h * 0.085f),
-            cornerRadius = CornerRadius(6f, 6f)
-        )
-        drawLine(
-            color = Color(0xFF3E2D20),
-            start = Offset(w * 0.44f, h * 0.365f),
-            end = Offset(w * 0.44f, h * 0.55f),
-            strokeWidth = 1.8f
-        )
-        drawLine(
-            color = Color(0xFF3E2D20),
-            start = Offset(w * 0.56f, h * 0.365f),
-            end = Offset(w * 0.56f, h * 0.55f),
-            strokeWidth = 1.8f
-        )
-        drawCircle(color = Color(0xFFEBC358), radius = w * 0.017f, center = Offset(w * 0.44f, h * 0.465f))
-        drawCircle(color = Color(0xFFEBC358), radius = w * 0.017f, center = Offset(w * 0.56f, h * 0.465f))
+        // Subtle crisp eyes so faces look alive & expressive
+        val eyeColor = Color(0xFF1F1B18)
+        drawCircle(color = eyeColor, radius = w * 0.013f, center = Offset(w * 0.466f, h * 0.194f))
+        drawCircle(color = eyeColor, radius = w * 0.013f, center = Offset(w * 0.534f, h * 0.194f))
 
         if (cosmetic.hasShoulderCrest) {
-            drawCircle(color = aura, radius = w * 0.042f, center = Offset(w * 0.33f, h * 0.345f))
-            drawCircle(color = aura, radius = w * 0.042f, center = Offset(w * 0.67f, h * 0.345f))
+            drawCircle(color = highlight, radius = w * 0.044f, center = Offset(w * 0.305f, h * 0.34f))
+            drawCircle(color = highlight, radius = w * 0.044f, center = Offset(w * 0.695f, h * 0.34f))
         }
     }
 }

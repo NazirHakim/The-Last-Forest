@@ -20,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -921,10 +923,10 @@ fun GameOverOverlay(
 
                     OutlinedButton(
                         onClick = onClose,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                         modifier = Modifier
-                            .height(48.dp)
-                            .widthIn(min = 92.dp)
+                            .heightIn(min = 48.dp)
+                            .widthIn(min = 104.dp)
                             .testTag("gameover_close_button"),
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -943,40 +945,87 @@ fun GameOverOverlay(
                         .padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        GameOverMetricBox(
-                            label = if (summary.isNewRecord) "NEW BEST" else "SCORE",
-                            value = summary.score.toString(),
-                            highlightColor = accent,
-                            modifier = Modifier.weight(1f).testTag("gameover_score")
-                        )
-                        GameOverMetricBox(
-                            label = "COINS",
-                            value = "+${summary.coinsEarned}",
-                            highlightColor = Color(0xFFFFD54F),
-                            modifier = Modifier.weight(1f).testTag("gameover_coins")
-                        )
-                        GameOverMetricBox(
-                            label = "DISTANCE",
-                            value = "${summary.distanceMeters}m",
-                            highlightColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f).testTag("gameover_distance")
-                        )
-                        GameOverMetricBox(
-                            label = "PREV BEST",
-                            value = summary.previousBest.toString(),
-                            highlightColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f).testTag("gameover_previous_best")
-                        )
-                        GameOverMetricBox(
-                            label = "TIME",
-                            value = formatDurationMs(summary.survivalMs),
-                            highlightColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        if (maxWidth >= 460.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                GameOverMetricBox(
+                                    label = if (summary.isNewRecord) "NEW BEST" else "SCORE",
+                                    value = summary.score.toString(),
+                                    highlightColor = accent,
+                                    modifier = Modifier.weight(1f).testTag("gameover_score")
+                                )
+                                GameOverMetricBox(
+                                    label = "COINS",
+                                    value = "+${summary.coinsEarned}",
+                                    highlightColor = Color(0xFFFFD54F),
+                                    modifier = Modifier.weight(1f).testTag("gameover_coins")
+                                )
+                                GameOverMetricBox(
+                                    label = "DISTANCE",
+                                    value = "${summary.distanceMeters}m",
+                                    highlightColor = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f).testTag("gameover_distance")
+                                )
+                                GameOverMetricBox(
+                                    label = "PREV BEST",
+                                    value = summary.previousBest.toString(),
+                                    highlightColor = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f).testTag("gameover_previous_best")
+                                )
+                                GameOverMetricBox(
+                                    label = "TIME",
+                                    value = formatDurationMs(summary.survivalMs),
+                                    highlightColor = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    GameOverMetricBox(
+                                        label = if (summary.isNewRecord) "NEW BEST" else "SCORE",
+                                        value = summary.score.toString(),
+                                        highlightColor = accent,
+                                        modifier = Modifier.weight(1f).testTag("gameover_score")
+                                    )
+                                    GameOverMetricBox(
+                                        label = "COINS",
+                                        value = "+${summary.coinsEarned}",
+                                        highlightColor = Color(0xFFFFD54F),
+                                        modifier = Modifier.weight(1f).testTag("gameover_coins")
+                                    )
+                                    GameOverMetricBox(
+                                        label = "DIST",
+                                        value = "${summary.distanceMeters}m",
+                                        highlightColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f).testTag("gameover_distance")
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    GameOverMetricBox(
+                                        label = "PREV BEST",
+                                        value = summary.previousBest.toString(),
+                                        highlightColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f).testTag("gameover_previous_best")
+                                    )
+                                    GameOverMetricBox(
+                                        label = "TIME",
+                                        value = formatDurationMs(summary.survivalMs),
+                                        highlightColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // Coins & Speed summary strip
@@ -1038,41 +1087,54 @@ fun GameOverOverlay(
                 // 3. Pinned Bottom Action Bar (always visible inside safe boundaries)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = onPlayAgain,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
-                            .weight(1.35f)
-                            .height(48.dp)
+                            .weight(1.3f)
+                            .heightIn(min = 48.dp)
                             .testTag("gameover_play_again_button"),
                         colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = ForestVoid)
                     ) {
                         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_play_again))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = stringResource(R.string.action_play_again),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     OutlinedButton(
                         onClick = onHistory,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("gameover_history_button")
                     ) {
                         Icon(Icons.Filled.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("History")
+                        Spacer(Modifier.width(5.dp))
+                        Text("History", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = onHome,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
                             .weight(0.95f)
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("gameover_home_button")
                     ) {
                         Icon(Icons.Filled.Home, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_home))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = stringResource(R.string.action_home),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

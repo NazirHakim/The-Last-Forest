@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.outlined.Park
 import androidx.compose.material3.AlertDialog
@@ -103,8 +105,9 @@ fun ThemesScreen(
     initialTab: Int = 0,
     shopMessage: String? = null,
     onSelectOrBuyTheme: (GameTheme) -> Unit,
+    onPlayWorld: (GameTheme) -> Unit = {},
     onSelectOrBuyCosmetic: (CharacterCosmetic) -> Unit,
-    onSelectOrBuyEffect: (RunnerEffect) -> Unit,
+    onSelectOrBuyEffect: (RunnerEffect) -> Unit = {},
     onOpenShowroom: (CharacterCosmetic) -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -115,6 +118,7 @@ fun ThemesScreen(
 
     val selectedTheme = GameTheme.fromId(profile.selectedThemeId)
     val selectedCosmetic = CharacterCosmetic.fromId(profile.selectedCosmeticId)
+    var previewedCosmetic by remember { mutableStateOf(selectedCosmetic) }
 
     val unlockedThemes = remember(profile.unlockedThemesCsv, profile.selectedThemeId) {
         profile.unlockedThemesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet() +
@@ -197,10 +201,10 @@ fun ThemesScreen(
                 }
                 OutlinedButton(
                     onClick = onBack,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                     modifier = Modifier
-                        .height(48.dp)
-                        .widthIn(min = 92.dp)
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 100.dp)
                         .testTag("themes_close_button"),
                     shape = RoundedCornerShape(14.dp)
                 ) {
@@ -330,7 +334,9 @@ fun ThemesScreen(
                                         isSelected = isSelected,
                                         price = theme.unlockPointsCost,
                                         canAfford = canAfford,
-                                        accent = accent
+                                        accent = accent,
+                                        selectedLabel = "SELECTED",
+                                        unlockedLabel = "AVAILABLE"
                                     )
                                 }
 
@@ -370,52 +376,134 @@ fun ThemesScreen(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Button(
-                                                onClick = {
-                                                    if (unlocked) {
-                                                        onSelectOrBuyTheme(theme)
-                                                    } else if (canAfford) {
-                                                        pendingPurchase = PendingPurchase.ThemeItem(theme)
-                                                    } else {
-                                                        onSelectOrBuyTheme(theme)
+                                            when {
+                                                isSelected -> {
+                                                    // Selected world clearly offers a direct PLAY button + non-misleading SELECTED indicator
+                                                    Button(
+                                                        onClick = { onPlayWorld(theme) },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = accent,
+                                                            contentColor = ForestVoid
+                                                        ),
+                                                        modifier = Modifier
+                                                            .height(48.dp)
+                                                            .widthIn(min = 112.dp)
+                                                            .testTag("theme_play_${theme.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.PlayArrow,
+                                                            contentDescription = "Play ${theme.displayName}",
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "PLAY",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
                                                     }
-                                                },
-                                                shape = RoundedCornerShape(12.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = if (isSelected) Color(0xFF284738) else accent,
-                                                    contentColor = if (isSelected) accent else ForestVoid
-                                                ),
-                                                modifier = Modifier
-                                                    .height(48.dp)
-                                                    .testTag("theme_card_${theme.id}")
-                                            ) {
-                                                Icon(
-                                                    imageVector = when {
-                                                        isSelected -> Icons.Filled.CheckCircle
-                                                        unlocked -> Icons.Outlined.Park
-                                                        else -> Icons.Filled.Lock
-                                                    },
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(
-                                                    text = when {
-                                                        isSelected -> "Equipped"
-                                                        unlocked -> "Select World"
-                                                        else -> "Unlock (${theme.unlockPointsCost} coins)"
-                                                    },
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            }
-                                            if (!unlocked && !canAfford) {
-                                                Text(
-                                                    text = "Need ${theme.unlockPointsCost - coins} more coins",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = Color.White.copy(alpha = 0.72f)
-                                                )
+                                                    OutlinedButton(
+                                                        onClick = { onSelectOrBuyTheme(theme) },
+                                                        enabled = false,
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                                                        colors = ButtonDefaults.outlinedButtonColors(
+                                                            disabledContainerColor = Color(0xFF1F3B2E),
+                                                            disabledContentColor = accent
+                                                        ),
+                                                        modifier = Modifier
+                                                            .height(48.dp)
+                                                            .testTag("theme_card_${theme.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.CheckCircle,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                        Spacer(Modifier.width(5.dp))
+                                                        Text(
+                                                            text = "SELECTED",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                }
+
+                                                unlocked -> {
+                                                    Button(
+                                                        onClick = { onSelectOrBuyTheme(theme) },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = accent,
+                                                            contentColor = ForestVoid
+                                                        ),
+                                                        modifier = Modifier
+                                                            .height(48.dp)
+                                                            .widthIn(min = 124.dp)
+                                                            .testTag("theme_card_${theme.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Park,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(
+                                                            text = "SELECT",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                }
+
+                                                else -> {
+                                                    Button(
+                                                        onClick = {
+                                                            if (canAfford) {
+                                                                pendingPurchase = PendingPurchase.ThemeItem(theme)
+                                                            } else {
+                                                                onSelectOrBuyTheme(theme)
+                                                            }
+                                                        },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = if (canAfford) Color(0xFFF2C94C) else Color(0xFF2B3532),
+                                                            contentColor = if (canAfford) ForestVoid else Color.White.copy(alpha = 0.78f)
+                                                        ),
+                                                        modifier = Modifier
+                                                            .height(48.dp)
+                                                            .testTag("theme_card_${theme.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Lock,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(17.dp)
+                                                        )
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(
+                                                            text = if (canAfford) "UNLOCK (${theme.unlockPointsCost})" else "LOCKED",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                    if (!canAfford) {
+                                                        Text(
+                                                            text = "Need ${theme.unlockPointsCost - coins} more coins",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color.White.copy(alpha = 0.78f),
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -570,7 +658,8 @@ fun ThemesScreen(
                     ) {
                         items(CharacterCosmetic.entries) { cosmetic ->
                             val unlocked = unlockedCosmetics.contains(cosmetic.id) || cosmetic.unlockPointsCost == 0
-                            val isSelected = cosmetic == selectedCosmetic
+                            val isEquipped = cosmetic == selectedCosmetic
+                            val isPreviewed = cosmetic == previewedCosmetic
                             val accent = Color(cosmetic.scarfHex)
                             val canAfford = coins >= cosmetic.unlockPointsCost
 
@@ -579,20 +668,23 @@ fun ThemesScreen(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
                                     .clickable {
-                                        if (unlocked) {
-                                            onSelectOrBuyCosmetic(cosmetic)
-                                        } else if (canAfford) {
-                                            pendingPurchase = PendingPurchase.CosmeticItem(cosmetic)
-                                        } else {
-                                            onSelectOrBuyCosmetic(cosmetic)
-                                        }
+                                        // Clicking a card only previews the character; never auto-equips or purchases
+                                        previewedCosmetic = cosmetic
                                     }
                                     .testTag("cosmetic_${cosmetic.id}"),
                                 shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) Color(0xFF163225) else ForestNight,
+                                color = when {
+                                    isEquipped -> Color(0xFF163225)
+                                    isPreviewed -> Color(0xFF142A33)
+                                    else -> ForestNight
+                                },
                                 border = BorderStroke(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                    width = if (isPreviewed || isEquipped) 2.dp else 1.dp,
+                                    color = when {
+                                        isPreviewed -> Color(0xFF7BC8E8)
+                                        isEquipped -> accent
+                                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                    }
                                 )
                             ) {
                                 Column(
@@ -613,13 +705,38 @@ fun ThemesScreen(
                                             )
                                         }
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            StatusBadge(
-                                                unlocked = unlocked,
-                                                isSelected = isSelected,
-                                                price = cosmetic.unlockPointsCost,
-                                                canAfford = canAfford,
-                                                accent = accent
-                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                if (isPreviewed) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(50),
+                                                        color = Color(0xFF15313E),
+                                                        border = BorderStroke(1.dp, Color(0xFF7BC8E8).copy(alpha = 0.65f)),
+                                                        modifier = Modifier.testTag("cosmetic_preview_badge_${cosmetic.id}")
+                                                    ) {
+                                                        Text(
+                                                            text = "PREVIEW",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color(0xFF9EEAF9),
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                        )
+                                                    }
+                                                }
+                                                StatusBadge(
+                                                    unlocked = unlocked,
+                                                    isSelected = isEquipped,
+                                                    price = cosmetic.unlockPointsCost,
+                                                    canAfford = canAfford,
+                                                    accent = accent,
+                                                    selectedLabel = "EQUIPPED",
+                                                    unlockedLabel = "OWNED"
+                                                )
+                                            }
                                             Text(
                                                 text = cosmetic.displayName,
                                                 style = MaterialTheme.typography.titleMedium,
@@ -636,17 +753,59 @@ fun ThemesScreen(
                                             )
                                         }
                                     }
-                                    OutlinedButton(
-                                        onClick = { onOpenShowroom(cosmetic) },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                            .testTag("preview_3d_${cosmetic.id}")
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Icons.Filled.ScreenRotation, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("View in 3D Showroom", maxLines = 1, softWrap = false)
+                                        OutlinedButton(
+                                            onClick = {
+                                                previewedCosmetic = cosmetic
+                                                onOpenShowroom(cosmetic)
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("preview_3d_${cosmetic.id}")
+                                        ) {
+                                            Icon(Icons.Filled.ScreenRotation, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text("Preview 3D", maxLines = 1, softWrap = false)
+                                        }
+
+                                        Button(
+                                            onClick = {
+                                                if (unlocked) {
+                                                    onSelectOrBuyCosmetic(cosmetic)
+                                                } else if (canAfford) {
+                                                    pendingPurchase = PendingPurchase.CosmeticItem(cosmetic)
+                                                } else {
+                                                    onSelectOrBuyCosmetic(cosmetic)
+                                                }
+                                            },
+                                            enabled = !isEquipped,
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (unlocked) accent else Color(0xFFF2C94C),
+                                                contentColor = ForestVoid,
+                                                disabledContainerColor = Color(0xFF1F3B2E),
+                                                disabledContentColor = accent
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("equip_cosmetic_${cosmetic.id}")
+                                        ) {
+                                            Text(
+                                                text = when {
+                                                    isEquipped -> "Equipped"
+                                                    unlocked -> "Equip"
+                                                    else -> "Unlock"
+                                                },
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -693,6 +852,7 @@ private fun RoadWorldPreviewArt(
         GameTheme.DARK_SPOOKY -> R.drawable.img_world_dark_highway_1797694809452
         GameTheme.CYBERPUNK -> R.drawable.img_world_neon_city_1797694808617
         GameTheme.GREEN_DAYLIGHT -> R.drawable.img_world_village_life_1797694809887
+        GameTheme.CHRISTMAS -> R.drawable.img_world_snowbound_road
         else -> null
     }
     if (heroRes != null) {
@@ -789,12 +949,14 @@ private fun StatusBadge(
     price: Int,
     canAfford: Boolean,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedLabel: String = "EQUIPPED",
+    unlockedLabel: String = "UNLOCKED"
 ) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        color = ForestVoid.copy(alpha = 0.86f)
+        color = ForestVoid.copy(alpha = 0.88f)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -813,8 +975,8 @@ private fun StatusBadge(
             Spacer(Modifier.width(4.dp))
             Text(
                 text = when {
-                    isSelected -> "EQUIPPED"
-                    unlocked -> "UNLOCKED"
+                    isSelected -> selectedLabel
+                    unlocked -> unlockedLabel
                     else -> "$price COINS"
                 },
                 style = MaterialTheme.typography.labelSmall,
@@ -822,7 +984,9 @@ private fun StatusBadge(
                     unlocked -> accent
                     canAfford -> Color(0xFFF2C94C)
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
+                },
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

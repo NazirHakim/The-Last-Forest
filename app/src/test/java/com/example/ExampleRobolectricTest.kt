@@ -870,9 +870,11 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `no character has unwanted backpack enabled and legacy forestPoints migrate into Coins`() = runTest {
+    fun `no character has unwanted backpack, extra hood attachment, or guardian halo enabled and legacy forestPoints migrate into Coins`() = runTest {
         for (cosmetic in CharacterCosmetic.entries) {
             assertTrue("Character ${cosmetic.id} must not enable backpack", !cosmetic.hasBackpack)
+            assertTrue("Character ${cosmetic.id} must not enable extra hood attachment", !cosmetic.hasHoodAttachment)
+            assertTrue("Character ${cosmetic.id} must not enable guardian halo", !cosmetic.hasGuardianHalo)
         }
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, LastForestDatabase::class.java)
@@ -923,6 +925,58 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `all 24 worlds synthesize audible non-clipping music and world switch fades cleanly`() {
+        val themes = GameTheme.entries
+        assertEquals("Expected all 24 worlds", 24, themes.size)
+        val chunk = ShortArray(2048)
+        val signatures = mutableSetOf<Long>()
+
+        for (theme in themes) {
+            val synth = com.example.game.audio.ForestMusicSynthesizer()
+            var peak = 0
+            var sumAbs = 0L
+            var hash = 17L
+            repeat(6) { block ->
+                synth.renderChunk(
+                    out = chunk,
+                    theme = theme,
+                    mode = com.example.game.model.AudioMode.ADVENTURE,
+                    weather = com.example.game.model.WeatherMode.SUNNY,
+                    targetIntensity = 0.5f,
+                    volume = 0.85f
+                )
+                for (i in chunk.indices) {
+                    val v = chunk[i].toInt()
+                    val a = kotlin.math.abs(v)
+                    if (a > peak) peak = a
+                    sumAbs += a
+                    if (block == 3 && i % 16 == 0) {
+                        hash = hash * 31L + (v / 8)
+                    }
+                }
+            }
+            val avg = sumAbs.toDouble() / (chunk.size * 6)
+            assertTrue("World ${theme.id} must produce audible output (avg=$avg)", avg > 20.0)
+            assertTrue("World ${theme.id} must not clip (peak=$peak)", peak < (Short.MAX_VALUE * 0.99).toInt())
+            signatures.add(hash)
+        }
+        assertTrue("Expected distinct musical output across worlds (got ${signatures.size})", signatures.size >= 20)
+
+        // Verify smooth fade-out transition when switching worlds on the single synthesizer instance
+        val switcher = com.example.game.audio.ForestMusicSynthesizer()
+        repeat(6) {
+            switcher.renderChunk(chunk, GameTheme.DARK_SPOOKY, com.example.game.model.AudioMode.ADVENTURE, com.example.game.model.WeatherMode.SUNNY, 0.5f, 0.85f)
+        }
+        var minTransitionPeak = Short.MAX_VALUE.toInt()
+        repeat(8) {
+            switcher.renderChunk(chunk, GameTheme.CHRISTMAS, com.example.game.model.AudioMode.ADVENTURE, com.example.game.model.WeatherMode.SNOW, 0.5f, 0.85f)
+            val blockPeak = chunk.maxOf { kotlin.math.abs(it.toInt()) }
+            if (blockPeak < minTransitionPeak) minTransitionPeak = blockPeak
+        }
+        assertTrue("World switch must dip volume smoothly during transition (minBlockPeak=$minTransitionPeak)", minTransitionPeak < 4000)
+    }
+
+    @Test
     @Config(qualifiers = "w840dp-h412dp-land")
     fun `records screen renders Close button cleanly and triggers onBack`() {
         var closed = false
@@ -940,5 +994,312 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("history_close_button").performClick()
         composeTestRule.waitForIdle()
         assertTrue("Records Close button should invoke onBack", closed)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-port")
+    fun `records screen stacks tabs cleanly on narrow portrait phone`() {
+        composeTestRule.setContent {
+            LastForestTheme {
+                com.example.game.ui.screens.HistoryStatsScreen(
+                    profile = PlayerProfileEntity(playerName = "Scout", personalBest = 42),
+                    history = emptyList(),
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("history_close_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tab_history").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tab_achievements").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun `character showroom renders prominent Close button and character picker chips`() {
+        var closed = false
+        var previewed: CharacterCosmetic? = null
+        composeTestRule.setContent {
+            LastForestTheme {
+                com.example.game.ui.screens.CharacterShowroomScreen(
+                    profile = PlayerProfileEntity(totalCoins = 300),
+                    previewedCosmetic = CharacterCosmetic.FOREST_EXPLORER,
+                    showroomYawDeg = 180f,
+                    onPreviewCharacter = { previewed = it },
+                    onRotateBy = {},
+                    onResetRotation = {},
+                    onSelectOrBuyCharacter = {},
+                    onOpenShop = {},
+                    onBack = { closed = true }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("showroom_close_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("showroom_character_strip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("showroom_pick_${CharacterCosmetic.NIGHT_WANDERER.id}").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(CharacterCosmetic.NIGHT_WANDERER, previewed)
+        composeTestRule.onNodeWithTag("showroom_close_button").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue("Showroom Close button should invoke onBack", closed)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-port")
+    fun `high score popup keeps Close button and action bar visible on narrow portrait phone`() {
+        var closed = false
+        val summary = RunEndSummary(
+            score = 199,
+            previousBest = 120,
+            isNewRecord = true,
+            survivalMs = 88_000L,
+            themeUsed = GameTheme.DARK_SPOOKY,
+            coinsEarned = 95,
+            totalCoins = 720,
+            stageReached = DifficultyStage.STAGE_3_DARK_WOODS
+        )
+        composeTestRule.setContent {
+            LastForestTheme {
+                GameOverOverlay(
+                    summary = summary,
+                    onClose = { closed = true },
+                    onPlayAgain = {},
+                    onHistory = {},
+                    onHome = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("gameover_close_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gameover_score").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gameover_play_again_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gameover_history_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gameover_home_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gameover_close_button").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(closed)
+    }
+
+    @Test
+    @Config(qualifiers = "w568dp-h320dp-land")
+    fun `high score popup keeps Close button visible on compact 568x320 landscape phone`() {
+        val summary = RunEndSummary(
+            score = 64,
+            previousBest = 90,
+            isNewRecord = false,
+            survivalMs = 45_000L,
+            themeUsed = GameTheme.GREEN_DAYLIGHT,
+            coinsEarned = 32,
+            totalCoins = 200,
+            stageReached = DifficultyStage.STAGE_2_DEEP_FOREST
+        )
+        composeTestRule.setContent {
+            LastForestTheme {
+                GameOverOverlay(
+                    summary = summary,
+                    onClose = {},
+                    onPlayAgain = {},
+                    onHistory = {},
+                    onHome = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("gameover_close_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gameover_play_again_button").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun `world selection shows distinct PLAY SELECTED SELECT and LOCKED button states`() {
+        var playedWorld: GameTheme? = null
+        var selectedWorld: GameTheme? = null
+        composeTestRule.setContent {
+            LastForestTheme {
+                com.example.game.ui.screens.ThemesScreen(
+                    profile = PlayerProfileEntity(
+                        selectedThemeId = GameTheme.DARK_SPOOKY.id,
+                        unlockedThemesCsv = "${GameTheme.DARK_SPOOKY.id},${GameTheme.GREEN_DAYLIGHT.id}",
+                        totalCoins = 20 // cannot afford Neon City (140 coins)
+                    ),
+                    onSelectOrBuyTheme = { selectedWorld = it },
+                    onPlayWorld = { playedWorld = it },
+                    onSelectOrBuyCosmetic = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        // World 1 (selected): shows prominent PLAY + SELECTED indicator
+        composeTestRule.onNodeWithTag("theme_play_${GameTheme.DARK_SPOOKY.id}").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("theme_card_${GameTheme.DARK_SPOOKY.id}").assertIsDisplayed()
+        composeTestRule.onNodeWithText("PLAY").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("theme_play_${GameTheme.DARK_SPOOKY.id}").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(GameTheme.DARK_SPOOKY, playedWorld)
+
+        // World 2 (locked, unaffordable): shows LOCKED button
+        composeTestRule.onNodeWithTag("world_next_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("LOCKED").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("theme_play_${GameTheme.CYBERPUNK.id}").assertDoesNotExist()
+
+        // World 3 (unlocked, NOT selected): shows SELECT button
+        composeTestRule.onNodeWithTag("world_next_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("SELECT").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("theme_card_${GameTheme.GREEN_DAYLIGHT.id}").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(GameTheme.GREEN_DAYLIGHT, selectedWorld)
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun `cinematic adventure music produces warm distinct non-clipping audio across Dark Highway and Snowbound Road`() {
+        val darkSynth = com.example.game.audio.ForestMusicSynthesizer()
+        val snowSynth = com.example.game.audio.ForestMusicSynthesizer()
+        val darkBuf = ShortArray(22050)
+        val snowBuf = ShortArray(22050)
+        repeat(4) {
+            darkSynth.renderChunk(
+                darkBuf,
+                GameTheme.DARK_SPOOKY,
+                com.example.game.model.AudioMode.ADVENTURE,
+                com.example.game.model.WeatherMode.SUNNY,
+                0.45f,
+                0.85f
+            )
+            snowSynth.renderChunk(
+                snowBuf,
+                GameTheme.CHRISTMAS,
+                com.example.game.model.AudioMode.ADVENTURE,
+                com.example.game.model.WeatherMode.SNOW,
+                0.45f,
+                0.85f
+            )
+        }
+        val darkPeak = darkBuf.maxOf { kotlin.math.abs(it.toInt()) }
+        val snowPeak = snowBuf.maxOf { kotlin.math.abs(it.toInt()) }
+        assertTrue("Dark Highway music must be audible, peak=$darkPeak", darkPeak > 500)
+        assertTrue("Snowbound Road music must be audible, peak=$snowPeak", snowPeak > 500)
+        assertTrue("Dark Highway music must not clip, peak=$darkPeak", darkPeak < 31000)
+        assertTrue("Snowbound Road music must not clip, peak=$snowPeak", snowPeak < 31000)
+        val diffCount = darkBuf.indices.count { kotlin.math.abs(darkBuf[it].toInt() - snowBuf[it].toInt()) > 50 }
+        assertTrue("Dark Highway and Snowbound Road should sound musically distinct", diffCount > 5000)
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun `last forest app hides home controls when character showroom overlay is open`() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val vm = com.example.game.ui.LastForestViewModel(app)
+        composeTestRule.setContent {
+            LastForestTheme {
+                com.example.game.ui.LastForestApp(viewModel = vm, usePreviewFallbackSurface = true)
+            }
+        }
+        composeTestRule.waitForIdle()
+        vm.openShowroom(CharacterCosmetic.NIGHT_WANDERER)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("character_showroom_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("showroom_close_button").assertIsDisplayed()
+        // Home screen primary buttons MUST NOT exist behind the Showroom overlay
+        composeTestRule.onNodeWithTag("home_play_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home_themes_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home_settings_button").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun `character screens separate Preview from Equipped and never auto equip on tap`() {
+        var equippedCallback: CharacterCosmetic? = null
+        composeTestRule.setContent {
+            LastForestTheme {
+                com.example.game.ui.screens.ThemesScreen(
+                    profile = PlayerProfileEntity(
+                        selectedCosmeticId = CharacterCosmetic.FOREST_EXPLORER.id,
+                        unlockedCosmeticsCsv = "${CharacterCosmetic.FOREST_EXPLORER.id},${CharacterCosmetic.NIGHT_WANDERER.id}",
+                        totalCoins = 500
+                    ),
+                    initialTab = 1,
+                    onSelectOrBuyTheme = {},
+                    onSelectOrBuyCosmetic = { equippedCallback = it },
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        // Tapping Maya's card MUST only preview it — never auto-equip!
+        composeTestRule.onNodeWithTag("cosmetic_${CharacterCosmetic.NIGHT_WANDERER.id}").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Card tap must only preview, not equip", null, equippedCallback)
+        composeTestRule.onNodeWithTag("cosmetic_preview_badge_${CharacterCosmetic.NIGHT_WANDERER.id}", useUnmergedTree = true).assertIsDisplayed()
+
+        // Explicit Equip button commits selection
+        composeTestRule.onNodeWithTag("equip_cosmetic_${CharacterCosmetic.NIGHT_WANDERER.id}").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(CharacterCosmetic.NIGHT_WANDERER, equippedCallback)
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun `character showroom shows explicit PREVIEW badge and Currently Equipped button`() {
+        var equipCalls = 0
+        composeTestRule.setContent {
+            LastForestTheme {
+                com.example.game.ui.screens.CharacterShowroomScreen(
+                    profile = PlayerProfileEntity(
+                        selectedCosmeticId = CharacterCosmetic.FOREST_EXPLORER.id,
+                        unlockedCosmeticsCsv = "${CharacterCosmetic.FOREST_EXPLORER.id},${CharacterCosmetic.NIGHT_WANDERER.id}",
+                        totalCoins = 500
+                    ),
+                    previewedCosmetic = CharacterCosmetic.FOREST_EXPLORER,
+                    showroomYawDeg = 180f,
+                    onPreviewCharacter = {},
+                    onRotateBy = {},
+                    onResetRotation = {},
+                    onSelectOrBuyCharacter = { equipCalls++ },
+                    onOpenShop = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("showroom_preview_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("showroom_ownership_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Currently Equipped").assertIsDisplayed()
+        assertEquals(0, equipCalls)
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun `home screen displays left runner backdrop right stats card and selectable forest scene gallery`() {
+        composeTestRule.setContent {
+            LastForestTheme {
+                HomeScreen(
+                    profile = PlayerProfileEntity(
+                        playerName = "Scout",
+                        personalBest = 88,
+                        totalGamesPlayed = 12,
+                        totalCoins = 340
+                    ),
+                    onPlayClick = {},
+                    onThemesClick = {},
+                    onHistoryClick = {},
+                    onSettingsClick = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_scene_backdrop").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("play_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_right_stats_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_scene_trail").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_scene_clearing").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_scene_ridge").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("play_button").assertIsDisplayed()
     }
 }

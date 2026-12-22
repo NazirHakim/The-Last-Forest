@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.lastforest.kxmpzq"
     minSdk = 24
     targetSdk = 37
-    versionCode = 15
-    versionName = "15.0"
+    versionCode = 22
+    versionName = "22.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

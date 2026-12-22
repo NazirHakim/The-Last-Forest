@@ -198,9 +198,10 @@ class ShaderProgram {
                 } else {
                     vec3 pos = aPosition;
                     if (uMode == 7 && uWindStrength > 0.01) {
-                        float swayAmt = clamp(pos.y * 0.10, 0.0, 0.45) * uWindStrength;
-                        pos.x += sin(uTime * 3.1 + pos.z * 0.55 + pos.y * 0.8) * swayAmt * 0.24;
-                        pos.z += cos(uTime * 2.4 + pos.x * 0.45) * swayAmt * 0.10;
+                        float treePhase = uModelMatrix[3].x * 0.23 + uModelMatrix[3].z * 0.11;
+                        float swayAmt = clamp(pos.y * 0.065, 0.0, 0.26) * uWindStrength;
+                        pos.x += sin(uTime * 1.9 + treePhase + pos.y * 0.35) * swayAmt * 0.16;
+                        pos.z += cos(uTime * 1.5 + treePhase) * swayAmt * 0.07;
                     }
                     vec4 worldPos = uModelMatrix * vec4(pos, 1.0);
                     vWorldPos = worldPos.xyz;

@@ -661,4 +661,122 @@ class GameEngineTest {
         repeat(40) { engine.stepGameplay(0.03f) }
         assertTrue("Coin bursts should deactivate after maxAge", engine.coinBursts.none { it.active })
     }
+
+    @Test
+    fun `character heights proportions collision and jump arc match realistically`() {
+        // Every character is reduced to balanced trail proportions (~1.39m–1.46m)
+        for (cosmetic in com.example.game.model.CharacterCosmetic.entries) {
+            assertTrue(
+                "${cosmetic.name} height should be in 1.35..1.50m, got ${cosmetic.targetHeightMeters}",
+                cosmetic.targetHeightMeters in 1.35f..1.50f
+            )
+            assertFalse("${cosmetic.name} must have no hood attachment", cosmetic.hasHoodAttachment)
+            assertFalse("${cosmetic.name} must have no backpack", cosmetic.hasBackpack)
+            assertFalse("${cosmetic.name} must have no guardian halo", cosmetic.hasGuardianHalo)
+        }
+        assertTrue(
+            "Maya (NIGHT_WANDERER) should have athletic width boost",
+            com.example.game.model.CharacterCosmetic.NIGHT_WANDERER.widthScaleX > 1.08f
+        )
+        assertTrue(
+            "Forest Guardian should have broad ranger proportions",
+            com.example.game.model.CharacterCosmetic.GUARDIAN_OF_THE_FOREST.widthScaleX >= 1.05f
+        )
+        assertEquals(0.30f, PlayerController.PLAYER_RADIUS, 0.001f)
+        assertEquals(0.54f, CollisionDetector.LOW_LOG_CLEAR_HEIGHT, 0.001f)
+
+        // Full jump trajectory: realistic ~1.1m apex (not towering > 2m!), ~0.50s airtime, clears LOW_LOG cleanly
+        val controller = PlayerController()
+        assertTrue(controller.triggerJump())
+        var maxY = 0f
+        var airtime = 0f
+        val dt = 0.01f
+        repeat(120) {
+            if (!controller.isJumping) return@repeat
+            controller.update(dt, 13.5f, ControlMode.BUTTONS, leftHeld = false, rightHeld = false, gyroTiltNormalized = 0f)
+            if (controller.y > maxY) maxY = controller.y
+            airtime += dt
+        }
+        assertTrue("Jump peak should clear LOW_LOG (0.54m) comfortably, got $maxY", maxY > 0.90f)
+        assertTrue("Jump peak should not float above ~1.30m, got $maxY", maxY < 1.30f)
+        assertTrue("Jump airtime should be crisp (0.42..0.60s), got $airtime", airtime in 0.42f..0.60f)
+        assertFalse("Runner should land back on ground", controller.isJumping)
+        assertEquals(0f, controller.y, 0.001f)
+    }
+
+    @Test
+    fun `stage 8 alpine border trees stay well clear of cottages and recycle deterministically`() {
+        val gen = TreeGenerator(random = Random(42))
+        gen.resetAndSeedInitialForest()
+        val alpineMin = TreeGenerator.minBorderTrunkX(
+            variant = com.example.game.model.TreeVariant.PINE_CONIFER,
+            widthScale = 1.1f,
+            obstacleOuterX = 14.8f
+        )
+        assertTrue("Alpine tree trunks must clear cottages at +/-11.2f, got $alpineMin", alpineMin > 14.8f)
+        repeat(60) {
+            gen.update(distanceAdvanced = 4.0f, elapsedSeconds = 20f, score = 20)
+        }
+        val activeBorders = gen.pool.filter { it.active && it.isDecorativeBorder }
+        assertTrue("Expected populated border trees after recycling, got ${activeBorders.size}", activeBorders.size >= 16)
+    }
+
+    @Test
+    fun `maya leo and aria have zero moving back attachments and guardian has no fluttering scarf`() {
+        val noBackTargets = listOf(
+            com.example.game.model.CharacterCosmetic.FOREST_EXPLORER,
+            com.example.game.model.CharacterCosmetic.NIGHT_WANDERER,
+            com.example.game.model.CharacterCosmetic.SHADOW_RUNNER,
+            com.example.game.model.CharacterCosmetic.FOREST_SURVIVOR
+        )
+        for (cosmetic in noBackTargets) {
+            assertFalse("${cosmetic.displayName} must not have scarf attachment", cosmetic.hasScarfAttachment)
+            assertFalse("${cosmetic.displayName} must not have shoulder crest", cosmetic.hasShoulderCrest)
+            assertFalse("${cosmetic.displayName} must not have backpack", cosmetic.hasBackpack)
+            assertFalse("${cosmetic.displayName} must not have hood attachment", cosmetic.hasHoodAttachment)
+        }
+        assertFalse(
+            "Guardian must not have fluttering back scarf",
+            com.example.game.model.CharacterCosmetic.GUARDIAN_OF_THE_FOREST.hasScarfAttachment
+        )
+    }
+
+    @Test
+    fun `aria has balanced higher longer jump arc clearing low log reliably without being overpowered`() {
+        fun simulateJump(cosmetic: com.example.game.model.CharacterCosmetic, forwardSpeed: Float = 13.5f): Triple<Float, Float, Float> {
+            val c = PlayerController()
+            c.activeCosmetic = cosmetic
+            assertTrue(c.triggerJump())
+            var maxY = 0f
+            var airtime = 0f
+            val dt = 0.01f
+            repeat(150) {
+                if (!c.isJumping) return@repeat
+                c.update(dt, forwardSpeed, ControlMode.BUTTONS, leftHeld = false, rightHeld = false, gyroTiltNormalized = 0f)
+                if (c.y > maxY) maxY = c.y
+                airtime += dt
+            }
+            assertFalse("${cosmetic.name} should land cleanly", c.isJumping)
+            assertEquals(0f, c.y, 0.001f)
+            return Triple(maxY, airtime, airtime * forwardSpeed)
+        }
+
+        val (explorerPeak, explorerAir, explorerDist) = simulateJump(com.example.game.model.CharacterCosmetic.FOREST_EXPLORER)
+        val (ariaPeak, ariaAir, ariaDist) = simulateJump(com.example.game.model.CharacterCosmetic.FOREST_SURVIVOR)
+
+        assertTrue("Aria peak ($ariaPeak) should clear LOW_LOG comfortably", ariaPeak > CollisionDetector.LOW_LOG_CLEAR_HEIGHT + 0.70f)
+        assertTrue("Aria peak ($ariaPeak) should exceed baseline ($explorerPeak)", ariaPeak > explorerPeak + 0.20f)
+        assertTrue("Aria peak ($ariaPeak) must stay balanced (<= 1.75m)", ariaPeak <= 1.75f)
+        assertTrue("Aria airtime ($ariaAir) should exceed baseline ($explorerAir)", ariaAir > explorerAir + 0.06f)
+        assertTrue("Aria horizontal jump distance ($ariaDist) should exceed baseline ($explorerDist)", ariaDist > explorerDist + 0.8f)
+
+        // Verify GameEngine forwards activeCosmetic and reset preserves it
+        val engine = GameEngine()
+        engine.activeCosmetic = com.example.game.model.CharacterCosmetic.FOREST_SURVIVOR
+        engine.startNewRun()
+        assertEquals(com.example.game.model.CharacterCosmetic.FOREST_SURVIVOR, engine.activeCosmetic)
+        assertTrue(engine.triggerJump())
+        repeat(20) { engine.stepGameplay(0.016f) }
+        assertTrue("Aria should easily clear LOW_LOG mid-jump", engine.snapshot().y > CollisionDetector.LOW_LOG_CLEAR_HEIGHT)
+    }
 }

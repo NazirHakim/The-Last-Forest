@@ -8,14 +8,14 @@ import kotlin.math.abs
 /**
  * 3D height-aware collision & coin pickup detector.
  * - FULL_TRUNK: dodge left/right around trunk cylinder
- * - LOW_LOG: jump over (playerY > 0.60f clears!) or dodge lanes
+ * - LOW_LOG: jump over (playerY >= 0.54f clears!) or dodge lanes
  * - HIGH_BRANCH: slide under (isSliding clears!) or dodge lanes
  */
 object CollisionDetector {
-    private const val TRUNK_HITBOX_SCALE = 0.80f
-    const val LOW_LOG_CLEAR_HEIGHT = 0.60f
-    const val LOW_LOG_HALF_WIDTH = 0.96f
-    const val HIGH_BRANCH_HALF_WIDTH = 1.00f
+    private const val TRUNK_HITBOX_SCALE = 0.78f
+    const val LOW_LOG_CLEAR_HEIGHT = 0.54f
+    const val LOW_LOG_HALF_WIDTH = 0.94f
+    const val HIGH_BRANCH_HALF_WIDTH = 0.98f
     const val COIN_PICKUP_RADIUS_XZ = 1.05f
     const val COIN_PICKUP_RADIUS_Y = 1.15f
 
@@ -75,7 +75,7 @@ object CollisionDetector {
         coins: List<CoinItem>,
         onCollected: ((x: Float, y: Float, z: Float) -> Unit)? = null
     ): Int {
-        val centerY = if (isSliding) playerY + 0.35f else playerY + 0.72f
+        val centerY = if (isSliding) playerY + 0.30f else playerY + 0.60f
         var collectedNow = 0
         for (coin in coins) {
             if (!coin.active || coin.collected) continue
